@@ -1,0 +1,7 @@
+node_modules/
+data/
+*.db
+*.db-*
+.env
+atama-roteiros.zip
+atama-roteiros.zip
