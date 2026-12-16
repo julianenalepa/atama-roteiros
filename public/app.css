@@ -352,3 +352,31 @@ h1,h2,h3{letter-spacing:-.015em}
 @media (max-width:420px){.client-grid{grid-template-columns:1fr}}
 .status-sel.big select{max-width:none}
 @media (max-width:1100px){.slist .list-head,.slist .list-row{grid-template-columns:minmax(200px,2fr) 100px 140px 240px 100px}}
+
+/* Campo de data pt-BR */
+.datefield{position:relative;display:flex;align-items:center;border:1px solid #d9dee6;border-radius:9px;background:#fff}
+.datefield:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.datefield.df-invalid{border-color:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+.field .datefield .df-text,.datefield .df-text{border:0!important;box-shadow:none!important;outline:0;font:inherit;font-size:14.5px;padding:10px 12px;width:100%;min-width:0;background:transparent;color:var(--ink);letter-spacing:.02em}
+.df-btn{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 10px;height:100%;display:grid;place-items:center}
+.df-btn:hover{color:var(--accent)}
+.df-compact{border:0;background:transparent}
+.df-compact:focus-within{box-shadow:none}
+.df-compact .df-text{font-size:13px!important;padding:4px 2px!important;width:96px}
+.df-compact .df-btn{padding:0 4px}
+.df-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:10px;width:272px;color:var(--ink)}
+.df-pop.up{top:auto;bottom:calc(100% + 6px)}
+.df-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.df-head b{font-size:14px}
+.df-head button{border:0;background:none;width:30px;height:30px;border-radius:7px;font-size:20px;cursor:pointer;color:var(--ink2)}
+.df-head button:hover{background:#eef1f5}
+.df-week,.df-days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.df-week span{font-size:11px;font-weight:700;color:var(--muted2);padding:4px 0}
+.df-days button{border:0;background:none;height:34px;border-radius:8px;font:inherit;font-size:13.5px;cursor:pointer;color:var(--ink)}
+.df-days button:hover{background:var(--accent-soft)}
+.df-days button.today{font-weight:800;color:var(--accent)}
+.df-days button.sel{background:var(--accent);color:#fff}
+.df-foot{display:flex;justify-content:space-between;border-top:1px solid var(--line2);margin-top:6px;padding-top:6px}
+.df-foot button{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;padding:6px 8px;border-radius:7px}
+.df-foot button:hover{background:var(--accent-soft)}
+@media (max-width:640px){.range .datefield{flex:1}.df-compact .df-text{width:100%}}

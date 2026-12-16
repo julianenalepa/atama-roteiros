@@ -115,6 +115,126 @@ function confirmDialog({ title, message, confirm = 'Confirmar', danger = false }
   });
 }
 
+function askText({ title, label, placeholder = '', confirm = 'OK' }) {
+  return new Promise((resolve) => {
+    let done = false;
+    openModal({
+      title, size: 'modal-sm',
+      body: `<form id="ask-f"><label class="field"><span>${esc(label)}</span><input name="v" placeholder="${esc(placeholder)}" autocomplete="off"></label></form>`,
+      footer: `<button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" form="ask-f" type="submit">${esc(confirm)}</button>`,
+      onMount: (mm) => {
+        $('#ask-f', mm.el).addEventListener('submit', (e) => { e.preventDefault(); done = true; const v = e.target.v.value.trim(); mm.close(); resolve(v); });
+        new MutationObserver(() => { if (!mm.el.isConnected && !done) resolve(''); }).observe($('#modal-root'), { childList: true });
+      },
+    });
+  });
+}
+
+/* ════════════════ Campo de data em português (dd/mm/aaaa) ════════════════ */
+// Não usa o calendário nativo do navegador, que segue o idioma do sistema
+// (em navegadores em inglês ele mostraria mm/dd/yyyy).
+
+const WEEK_SHORT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const isoToBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+function brToIso(br) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(br || '');
+  if (!m) return null;
+  const [, d, mo, y] = m.map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+function dateField({ name = '', id = '', value = '', label = '', compact = false }) {
+  return `<div class="datefield ${compact ? 'df-compact' : ''}">
+    <input type="hidden" ${name ? `name="${name}"` : ''} ${id ? `id="${id}"` : ''} value="${esc(value || '')}">
+    <input type="text" class="df-text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" value="${esc(isoToBr(value))}" aria-label="${esc(label)}" autocomplete="off">
+    <button type="button" class="df-btn" aria-label="Abrir calendário" tabindex="-1">${ic('cal')}</button>
+    <div class="df-pop" hidden></div>
+  </div>`;
+}
+function setDateValue(hidden, iso, silent) {
+  const wrap = hidden.closest('.datefield');
+  hidden.value = iso || '';
+  $('.df-text', wrap).value = isoToBr(iso);
+  wrap.classList.remove('df-invalid');
+  if (!silent) hidden.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function renderCalendar(wrap, ym) {
+  const pop = $('.df-pop', wrap);
+  const hidden = $('input[type=hidden]', wrap);
+  const [y, m] = ym;
+  const first = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const today = todayISO();
+  let cells = '';
+  for (let i = 0; i < first; i++) cells += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    cells += `<button type="button" data-day="${iso}" class="${iso === hidden.value ? 'sel' : ''} ${iso === today ? 'today' : ''}">${d}</button>`;
+  }
+  pop.innerHTML = `<div class="df-head">
+      <button type="button" data-nav="-1" aria-label="Mês anterior">‹</button>
+      <b>${MONTHS[m]} de ${y}</b>
+      <button type="button" data-nav="1" aria-label="Próximo mês">›</button></div>
+    <div class="df-week">${WEEK_SHORT.map((w) => `<span>${w}</span>`).join('')}</div>
+    <div class="df-days">${cells}</div>
+    <div class="df-foot"><button type="button" data-today>Hoje</button><button type="button" data-clear>Limpar</button></div>`;
+  pop.dataset.ym = `${y}-${m}`;
+}
+function openCalendar(wrap) {
+  $$('.df-pop').forEach((p) => { if (!wrap.contains(p)) p.hidden = true; });
+  const pop = $('.df-pop', wrap);
+  const v = $('input[type=hidden]', wrap).value || todayISO();
+  renderCalendar(wrap, [Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1]);
+  pop.hidden = false;
+  const r = wrap.getBoundingClientRect();
+  pop.classList.toggle('up', window.innerHeight - r.bottom < 320 && r.top > 320);
+}
+document.addEventListener('input', (e) => {
+  const t = e.target.closest('.df-text');
+  if (!t) return;
+  const digits = t.value.replace(/\D/g, '').slice(0, 8);
+  let out = digits.slice(0, 2);
+  if (digits.length > 2) out += '/' + digits.slice(2, 4);
+  if (digits.length > 4) out += '/' + digits.slice(4);
+  t.value = out;
+  const wrap = t.closest('.datefield');
+  const hidden = $('input[type=hidden]', wrap);
+  const iso = brToIso(out);
+  if (iso) setDateValue(hidden, iso);
+  else if (!out) setDateValue(hidden, '');
+  else hidden.value = ''; // data incompleta: não é salva
+});
+document.addEventListener('focusout', (e) => {
+  const t = e.target.closest && e.target.closest('.df-text');
+  if (!t) return;
+  const wrap = t.closest('.datefield');
+  wrap.classList.toggle('df-invalid', !!t.value && !brToIso(t.value));
+});
+document.addEventListener('click', (e) => {
+  const wrap = e.target.closest('.datefield');
+  if (!wrap) { $$('.df-pop').forEach((p) => { p.hidden = true; }); return; }
+  const pop = $('.df-pop', wrap);
+  const hidden = $('input[type=hidden]', wrap);
+  if (e.target.closest('.df-btn') || (e.target.closest('.df-text') && pop.hidden)) {
+    if (e.target.closest('.df-btn') && !pop.hidden) { pop.hidden = true; return; }
+    openCalendar(wrap); return;
+  }
+  const nav = e.target.closest('[data-nav]');
+  if (nav) {
+    const [y, m] = pop.dataset.ym.split('-').map(Number);
+    const d = new Date(y, m + Number(nav.dataset.nav), 1);
+    renderCalendar(wrap, [d.getFullYear(), d.getMonth()]); return;
+  }
+  const day = e.target.closest('[data-day]');
+  if (day) { pop.hidden = true; setDateValue(hidden, day.dataset.day); return; }
+  if (e.target.closest('[data-today]')) { pop.hidden = true; setDateValue(hidden, todayISO()); return; }
+  if (e.target.closest('[data-clear]')) { pop.hidden = true; setDateValue(hidden, ''); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') $$('.df-pop').forEach((p) => { p.hidden = true; });
+});
+
 /* ════════════════ Menu de ações (⋮) ════════════════ */
 
 function menu(items) {
@@ -243,8 +363,17 @@ function createEditor(host, { html = '', placeholder = '', minHeight = 260, scen
         }
       }
     } else if (c === 'link') {
-      const url = prompt('Endereço do link (https://...)');
-      if (url) document.execCommand('createLink', false, /^https?:\/\//i.test(url) ? url : 'https://' + url);
+      const sel = getSelection();
+      const saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      askText({ title: 'Inserir link', label: 'Endereço do link', placeholder: 'https://…', confirm: 'Inserir link' }).then((url) => {
+        if (!url || !saved) return;
+        area.focus();
+        const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(saved);
+        const href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+        if (saved.collapsed) document.execCommand('insertHTML', false, `<a href="${esc(href)}">${esc(url)}</a>`);
+        else document.execCommand('createLink', false, href);
+        changed();
+      });
     } else if (c === 'removeFormat') {
       document.execCommand('removeFormat');
       document.execCommand('formatBlock', false, 'p');
@@ -440,28 +569,32 @@ async function planningForm(planning, presetClientId) {
     body: `<form id="pf" class="form-grid" novalidate>
       <label class="field span2"><span>Cliente *</span>
         <select name="client_id" required>${clients.map((c) => `<option value="${c.id}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      ${planning ? '' : `<label class="field span2"><span>Mês de referência <small class="muted">(preenche nome e período)</small></span><input type="month" name="_month" value="${nextMonth}"></label>`}
+      ${planning ? '' : `<div class="field span2"><span>Mês de referência <small class="muted">(preenche nome e período)</small></span>
+        <div class="two"><select name="_m" aria-label="Mês">${MONTHS.map((mn, i) => `<option value="${i + 1}" ${i + 1 === Number(nextMonth.slice(5)) ? 'selected' : ''}>${mn}</option>`).join('')}</select>
+        <select name="_y" aria-label="Ano">${[0, 1, 2].map((k) => now.getFullYear() - 1 + k).map((y) => `<option ${y === Number(nextMonth.slice(0, 4)) ? 'selected' : ''}>${y}</option>`).join('')}</select></div></div>`}
       <label class="field span2"><span>Nome do planejamento *</span><input name="name" maxlength="120" required value="${esc(p.name || '')}" placeholder="Ex.: Janeiro 2027"></label>
-      <label class="field"><span>Início do período</span><input type="date" name="start_date" value="${esc(p.start_date || '')}"></label>
-      <label class="field"><span>Fim do período</span><input type="date" name="end_date" value="${esc(p.end_date || '')}"></label>
+      <div class="field"><span>Início do período</span>${dateField({ name: 'start_date', value: p.start_date, label: 'Início do período' })}</div>
+      <div class="field"><span>Fim do período</span>${dateField({ name: 'end_date', value: p.end_date, label: 'Fim do período' })}</div>
       <p class="form-error span2" hidden></p>
     </form>`,
     footer: `<button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" form="pf" type="submit">${planning ? 'Salvar alterações' : 'Criar planejamento'} →</button>`,
     onMount: (mm) => {
       const f = $('#pf', mm.el);
       const fillMonth = () => {
-        if (!f._month || !f._month.value) return;
-        const [y, mo] = f._month.value.split('-').map(Number);
+        if (!f._m) return;
+        const y = Number(f._y.value), mo = Number(f._m.value);
         const last = new Date(y, mo, 0).getDate();
         f.name.value = `${MONTHS[mo - 1]} ${y}`;
-        f.start_date.value = `${y}-${String(mo).padStart(2, '0')}-01`;
-        f.end_date.value = `${y}-${String(mo).padStart(2, '0')}-${last}`;
+        setDateValue(f.start_date, `${y}-${String(mo).padStart(2, '0')}-01`);
+        setDateValue(f.end_date, `${y}-${String(mo).padStart(2, '0')}-${last}`);
       };
-      if (f._month) { fillMonth(); f._month.addEventListener('change', fillMonth); }
+      if (f._m) { fillMonth(); f._m.addEventListener('change', fillMonth); f._y.addEventListener('change', fillMonth); }
       f.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const badDate = $$('.df-text', f).find((t) => t.value && !brToIso(t.value));
+        if (badDate) { const el = $('.form-error', f); el.textContent = `Data inválida em "${badDate.getAttribute('aria-label')}". Use o formato dd/mm/aaaa.`; el.hidden = false; return; }
         const body = Object.fromEntries(new FormData(f));
-        delete body._month;
+        delete body._m; delete body._y;
         try {
           const saved = planning ? await api('PUT', `/api/plannings/${planning.id}`, body) : await api('POST', '/api/plannings', body);
           mm.close();
@@ -729,7 +862,7 @@ async function viewPlannings() {
     <div class="toolbar">
       <div class="search">${ic('search')}<input id="pq" type="search" placeholder="${st.tab === 'roteiros' ? 'Pesquisar pelo nome do roteiro…' : 'Pesquisar planejamento ou cliente…'}" value="${esc(st.q)}"></div>
       <select id="pc" class="sel" aria-label="Cliente"><option value="">Todos os clientes</option>${clients.map((c) => `<option value="${c.id}" ${c.id === st.client ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      <div class="range"><span>${st.tab === 'roteiros' ? 'Publicação' : 'Período'}</span><input id="pf" type="date" value="${esc(st.from)}" aria-label="De"><span>até</span><input id="pt" type="date" value="${esc(st.to)}" aria-label="Até"></div>
+      <div class="range"><span>${st.tab === 'roteiros' ? 'Publicação' : 'Período'}</span>${dateField({ id: 'pf', value: st.from, label: 'Data inicial', compact: true })}<span>até</span>${dateField({ id: 'pt', value: st.to, label: 'Data final', compact: true })}</div>
       ${st.tab === 'planejamentos' ? `<div class="seg">
         <button class="${st.archived === '0' ? 'on' : ''}" data-action="archived" data-v="0">Ativos</button>
         <button class="${st.archived === '1' ? 'on' : ''}" data-action="archived" data-v="1">Arquivados</button>
@@ -839,8 +972,8 @@ async function viewScriptForm(scriptId, planningId) {
             <small class="hint">Pinterest, Instagram, TikTok, YouTube… cole o link completo.</small>
           </label>
           <div class="two">
-            <label class="field"><span>Data de publicação</span><input type="date" name="publish_date" value="${esc(data.publish_date || '')}"></label>
-            <label class="field"><span>Data limite de envio</span><input type="date" name="deadline_date" value="${esc(data.deadline_date || '')}"></label>
+            <div class="field"><span>Data de publicação</span>${dateField({ name: 'publish_date', value: data.publish_date, label: 'Data de publicação' })}</div>
+            <div class="field"><span>Data limite de envio</span>${dateField({ name: 'deadline_date', value: data.deadline_date, label: 'Data limite de envio' })}</div>
           </div>
           <p class="hint" id="dl-hint"></p>
           ${s ? `<div class="sf-share">
@@ -893,6 +1026,7 @@ async function viewScriptForm(scriptId, planningId) {
     else { localStorage.removeItem(draftKey); stateEl.textContent = ''; }
   }, 600);
   f.addEventListener('input', saveDraft);
+  f.addEventListener('change', saveDraft);
   edBody.onChange(saveDraft); edInstr.onChange(saveDraft);
 
   // Rascunho local (proteção contra perda de dados)
@@ -904,7 +1038,7 @@ async function viewScriptForm(scriptId, planningId) {
       $('#dr-yes').onclick = () => {
         const dd = d.data;
         f.name.value = dd.name; f.status.value = dd.status; f.reference_url.value = dd.reference_url || '';
-        f.publish_date.value = dd.publish_date || ''; f.deadline_date.value = dd.deadline_date || '';
+        setDateValue(f.publish_date, dd.publish_date || ''); setDateValue(f.deadline_date, dd.deadline_date || '');
         $('#ed-body .ed-area').innerHTML = dd.body_html || ''; $('#ed-instr .ed-area').innerHTML = dd.instructions_html || '';
         $$('.ed-area', f).forEach((a) => a.dispatchEvent(new Event('input')));
         f.status.dispatchEvent(new Event('change')); f.reference_url.dispatchEvent(new Event('input'));
@@ -938,6 +1072,8 @@ async function viewScriptForm(scriptId, planningId) {
     const err = $('.form-error', f);
     err.hidden = true;
     if (!f.name.value.trim()) { err.textContent = 'Preencha o nome do roteiro.'; err.hidden = false; f.name.focus(); return; }
+    const badDate = $$('.df-text', f).find((t) => t.value && !brToIso(t.value));
+    if (badDate) { err.textContent = `Data inválida em "${badDate.getAttribute('aria-label')}". Use o formato dd/mm/aaaa.`; err.hidden = false; badDate.closest('.datefield').classList.add('df-invalid'); badDate.focus(); return; }
     const body = collect();
     try {
       saving = true;
