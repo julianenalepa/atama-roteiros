@@ -1,4 +1,12 @@
 'use strict';
+// Verifica a versão do Node antes de tudo (o banco embutido exige 22.13+).
+{
+  const [maj, min] = process.versions.node.split('.').map(Number);
+  if (maj < 22 || (maj === 22 && min < 13)) {
+    console.error(`\n  Sua versão do Node.js (${process.versions.node}) é antiga.\n  Instale a versão LTS mais recente em https://nodejs.org/pt e tente de novo.\n`);
+    process.exit(1);
+  }
+}
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');

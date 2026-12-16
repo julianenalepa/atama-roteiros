@@ -28,7 +28,19 @@ Cliente ──< Planejamento ──< Roteiro (vídeo)
 - As páginas públicas não têm botões administrativos. Toda a API exige login.
 - Os textos formatados passam por um filtro no servidor (lista de tags permitidas), então ninguém consegue injetar scripts.
 
-## Executar
+## Usar no seu computador (sem hospedagem)
+
+1. Instale o **Node.js versão LTS** em https://nodejs.org/pt. É preciso fazer isso só uma vez.
+2. No GitHub, clique em **Code → Download ZIP** e descompacte a pasta.
+3. Dê dois cliques no arquivo:
+   - **Windows:** `iniciar-windows.bat`
+   - **Mac:** `iniciar-mac.command`. Na primeira vez, clique com o botão direito e escolha **Abrir**.
+4. Digite a senha que quiser usar no painel e aperte Enter. O navegador abre sozinho em http://localhost:3000.
+
+Deixe a janela preta aberta enquanto usar o sistema. Os dados ficam na pasta `data`: não apague essa pasta.
+Nesse modo, os links públicos **não abrem** para pessoas de fora. Para isso, é preciso publicar o sistema numa hospedagem.
+
+## Executar (modo técnico)
 
 Requisito: **Node.js 22.13 ou superior**. O projeto não tem dependências externas: usa o SQLite embutido no Node.
 
