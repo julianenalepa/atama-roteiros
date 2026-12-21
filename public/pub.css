@@ -192,3 +192,4 @@ main.wrap{padding-top:20px;padding-bottom:28px}
 .hist time{display:block;font-size:12px;color:var(--muted)}
 .hist p{margin:4px 0 0;background:#f8fafc;border-radius:8px;padding:6px 10px;white-space:pre-line}
 @media (max-width:560px){.ap-btns{grid-template-columns:1fr}.gallery.multi .slide{flex-basis:92%}}
+[hidden]{display:none!important}

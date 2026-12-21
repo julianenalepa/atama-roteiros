@@ -124,7 +124,7 @@ function askText({ title, label, placeholder = '', confirm = 'OK' }) {
       footer: `<button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" form="ask-f" type="submit">${esc(confirm)}</button>`,
       onMount: (mm) => {
         $('#ask-f', mm.el).addEventListener('submit', (e) => { e.preventDefault(); done = true; const v = e.target.v.value.trim(); mm.close(); resolve(v); });
-        new MutationObserver(() => { if (!mm.el.isConnected && !done) resolve(''); }).observe($('#modal-root'), { childList: true });
+        new MutationObserver(() => { if (!mm.el.isConnected && !done) resolve(null); }).observe($('#modal-root'), { childList: true });
       },
     });
   });
@@ -431,10 +431,12 @@ function readLogo(file) {
 /* ════════════════ Compartilhamento ════════════════ */
 
 const SHARE_LABEL = {
-  global: { title: 'Link geral — todos os roteiros', desc: 'Reúne os roteiros de todos os clientes (planejamentos ativos), organizados por cliente e planejamento.' },
-  client: { title: 'Link do cliente', desc: 'Reúne todos os roteiros dos planejamentos ativos deste cliente.' },
-  planning: { title: 'Link do planejamento', desc: 'Reúne todos os roteiros deste planejamento.' },
-  script: { title: 'Link do roteiro', desc: 'Mostra somente este roteiro, com roteiro completo, referência, datas e instruções.' },
+  global: { title: 'Link geral do videomaker', desc: 'Reúne os roteiros de vídeo liberados para produção de todos os clientes (planejamentos ativos).', who: 'profissional' },
+  client: { title: 'Link do videomaker — cliente', desc: 'Reúne os roteiros de vídeo liberados para produção deste cliente.', who: 'profissional' },
+  planning: { title: 'Link do videomaker — planejamento', desc: 'Reúne os roteiros de vídeo liberados para produção deste planejamento.', who: 'profissional' },
+  script: { title: 'Link do videomaker — atividade', desc: 'Mostra somente esta atividade, com roteiro, referência, datas e instruções.', who: 'profissional' },
+  approval_planning: { title: 'Link de aprovação do cliente', desc: 'O cliente vê tudo o que foi enviado para aprovação neste planejamento e pode aprovar ou pedir ajustes.', who: 'cliente' },
+  approval_script: { title: 'Link de aprovação desta atividade', desc: 'O cliente vê somente esta atividade e pode aprovar ou pedir ajustes.', who: 'cliente' },
 };
 async function openShare(kind, id, name) {
   let info;
@@ -444,7 +446,7 @@ async function openShare(kind, id, name) {
     title: L.title, size: 'modal-md',
     body: `<div class="share-box">
       ${name ? `<p class="share-name">${esc(name)}</p>` : ''}
-      <p class="muted small">${esc(L.desc)} Quem receber o link apenas visualiza: não precisa de login e não consegue editar nada.</p>
+      <p class="muted small">${esc(L.desc)} ${L.who === 'cliente' ? 'Não precisa de login. O cliente só consegue aprovar ou pedir ajustes, nunca editar.' : 'Quem receber o link apenas visualiza: não precisa de login e não consegue editar nada.'}</p>
       <div class="share-url ${info.enabled ? '' : 'disabled'}">
         <input readonly value="${esc(location.origin + info.path)}" aria-label="Link público">
         <button class="btn btn-primary btn-sm" data-s="copy">${ic('copy')} Copiar</button>
@@ -493,7 +495,7 @@ async function quickCopy(prefix, token, enabled, kind, id, name) {
     return openShare(kind, id, name);
   }
   await copyText(shareUrl(prefix, token));
-  toast('Link de visualização copiado!');
+  toast(prefix === 'ap' || prefix === 'ai' ? 'Link de aprovação copiado! É só mandar para o cliente.' : 'Link copiado!');
 }
 
 /* ════════════════ Formulários: cliente e planejamento ════════════════ */
@@ -598,7 +600,7 @@ async function planningForm(planning, presetClientId) {
         try {
           const saved = planning ? await api('PUT', `/api/plannings/${planning.id}`, body) : await api('POST', '/api/plannings', body);
           mm.close();
-          toast(planning ? 'Planejamento atualizado.' : 'Planejamento criado. Agora adicione os roteiros.');
+          toast(planning ? 'Planejamento atualizado.' : 'Planejamento criado. Agora adicione as atividades.');
           if (planning) render(); else location.hash = `#/planejamentos/${saved.id}`;
         } catch (err) { const el = $('.form-error', f); el.textContent = err.message; el.hidden = false; }
       });
@@ -606,220 +608,336 @@ async function planningForm(planning, presetClientId) {
   });
 }
 
-/* ════════════════ Componentes de listagem ════════════════ */
+/* ════════════════ Etapas e tipos ════════════════ */
 
-function statusSummary(p) {
-  const total = p.script_count;
-  if (!total) return '<span class="muted small">Nenhum roteiro ainda</span>';
-  const pct = (n) => `${(n / total) * 100}%`;
-  const done = p.count_finalizado === total;
-  return `<div class="sum">
-    <div class="bar" title="${p.count_finalizado} de ${total} finalizados">
-      <i class="b-finalizado" style="width:${pct(p.count_finalizado)}"></i><i class="b-edicao" style="width:${pct(p.count_edicao)}"></i><i class="b-aguardando" style="width:${pct(p.count_aguardando)}"></i>
-    </div>
-    <div class="sum-txt">
-      ${done ? '<span class="ok-txt">✓ Todos os roteiros finalizados</span>' : `
-        ${p.count_aguardando ? `<span class="tag tag-aguardando">${p.count_aguardando} aguardando</span>` : ''}
-        ${p.count_edicao ? `<span class="tag tag-edicao">${p.count_edicao} em edição</span>` : ''}
-        ${p.count_finalizado ? `<span class="tag tag-finalizado">${p.count_finalizado} finalizado${p.count_finalizado > 1 ? 's' : ''}</span>` : ''}`}
-      ${p.count_atrasado ? `<span class="tag tag-late">${ic('alert')}${p.count_atrasado} atrasado${p.count_atrasado > 1 ? 's' : ''}</span>` : ''}
-      ${p.count_proximo ? `<span class="tag tag-soon">${p.count_proximo} prazo próximo</span>` : ''}
-    </div>
-  </div>`;
+const KIND = {
+  video: { label: 'Vídeo', long: 'Roteiro de vídeo', icon: 'video' },
+  estatico: { label: 'Estático', long: 'Criativo estático', icon: 'image' },
+};
+const FORMAT_LABEL = { reels: 'Reels', stories: 'Stories', tiktok: 'TikTok', youtube: 'YouTube', feed: 'Feed', carrossel: 'Carrossel', outro: 'Outro' };
+const FORMATS = { video: ['reels', 'stories', 'tiktok', 'youtube', 'outro'], estatico: ['feed', 'carrossel', 'stories', 'outro'] };
+const STAGE = {
+  rascunho: { label: 'Conteúdo em criação', short: 'Rascunho', col: 'conteudo', tone: 'gray' },
+  ajustes: { label: 'Cliente pediu ajustes no conteúdo', short: 'Ajustes pedidos', col: 'conteudo', tone: 'orange' },
+  aprovacao: { label: 'Aguardando aprovação do cliente', short: 'Com o cliente', col: 'cliente', tone: 'blue' },
+  producao: { label: 'Em produção', short: 'Produção', col: 'producao', tone: 'violet' },
+  ajustes_arte: { label: 'Cliente pediu ajustes na arte', short: 'Ajustes na arte', col: 'producao', tone: 'orange' },
+  aprovacao_arte: { label: 'Arte aguardando aprovação do cliente', short: 'Arte com o cliente', col: 'arte', tone: 'blue' },
+  concluido: { label: 'Concluído', short: 'Concluído', col: 'concluido', tone: 'green' },
+};
+const COLUMNS = [
+  { id: 'conteudo', title: 'Conteúdo', hint: 'Em criação ou com ajustes' },
+  { id: 'cliente', title: 'Com o cliente', hint: 'Aguardando aprovação do conteúdo' },
+  { id: 'producao', title: 'Produção', hint: 'Gravação, edição ou criação da arte' },
+  { id: 'arte', title: 'Arte com o cliente', hint: 'Somente criativos estáticos' },
+  { id: 'concluido', title: 'Concluído', hint: 'Aprovado e finalizado' },
+];
+const kindChip = (s) => `<span class="kchip k-${s.kind}">${ic(KIND[s.kind].icon)}${esc(KIND[s.kind].label)}${s.format ? ' · ' + esc(FORMAT_LABEL[s.format] || s.format) : ''}</span>`;
+const stageBadge = (s) => `<span class="sbadge t-${STAGE[s.stage].tone}">${esc(STAGE[s.stage].short)}</span>`;
+function prodLabel(s) {
+  if (s.kind === 'video' && s.stage === 'producao') return STATUS[s.status].short;
+  if (s.kind === 'estatico' && s.stage === 'producao') return s.creative_count ? `${s.creative_count} arte${s.creative_count > 1 ? 's' : ''} · enviar ao cliente` : 'Subir as artes';
+  return '';
+}
+const coverUrl = (id) => `/api/creatives/${id}/file`;
+
+// Qual ação leva a atividade para a coluna escolhida no quadro
+function transitionFor(s, col) {
+  const from = s.stage;
+  if (STAGE[from].col === col) return null;
+  const isStatic = s.kind === 'estatico';
+  if (col === 'cliente') {
+    if (['rascunho', 'ajustes'].includes(from)) return { action: 'enviar_aprovacao', msg: 'Conteúdo enviado ao cliente. Compartilhe o link de aprovação.' };
+    return { error: 'Somente conteúdos em criação podem ser enviados ao cliente.' };
+  }
+  if (col === 'producao') {
+    if (['rascunho', 'ajustes'].includes(from) && !isStatic && !s.needs_approval) return { action: 'liberar_producao', msg: 'Liberado para produção.' };
+    if (['rascunho', 'ajustes'].includes(from) && !isStatic) return { action: 'liberar_producao', confirm: 'Liberar para produção sem a aprovação do cliente?', msg: 'Liberado para produção.' };
+    if (['aprovacao', 'ajustes'].includes(from)) return { action: 'aprovar_manual', confirm: 'Marcar o conteúdo como aprovado pelo cliente (ex.: aprovou pelo WhatsApp)?', msg: 'Conteúdo marcado como aprovado.' };
+    if (from === 'aprovacao_arte') return { action: 'cancelar_arte', msg: 'Envio da arte cancelado.' };
+    if (from === 'concluido') return { action: 'reabrir', msg: 'Atividade reaberta.' };
+    if (isStatic && from === 'rascunho') return { error: 'Criativos estáticos precisam da aprovação do cliente antes da produção.' };
+  }
+  if (col === 'conteudo') {
+    if (from === 'aprovacao') return { action: 'cancelar_envio', msg: 'Envio cancelado. O conteúdo voltou para criação.' };
+    if (['producao', 'concluido', 'ajustes_arte'].includes(from)) return { action: 'voltar_conteudo', confirm: 'Voltar esta atividade para a fase de conteúdo? Ela precisará ser aprovada de novo.', msg: 'Atividade voltou para conteúdo.' };
+  }
+  if (col === 'arte') {
+    if (!isStatic) return { error: 'Roteiros de vídeo não têm aprovação de arte.' };
+    if (['producao', 'ajustes_arte'].includes(from)) return { action: 'enviar_arte', msg: 'Artes enviadas ao cliente.' };
+    return { error: 'A arte só pode ir para o cliente depois que o conteúdo for aprovado e as artes enviadas.' };
+  }
+  if (col === 'concluido') {
+    if (from === 'producao' && !isStatic) return { action: 'concluir', msg: 'Atividade concluída.' };
+    if (['aprovacao_arte', 'ajustes_arte'].includes(from)) return { action: 'aprovar_manual', confirm: 'Marcar a arte como aprovada pelo cliente?', msg: 'Arte marcada como aprovada.' };
+    if (isStatic) return { error: 'O criativo é concluído quando o cliente aprova a arte.' };
+    return { error: 'Libere para produção antes de concluir.' };
+  }
+  return { error: 'Essa mudança não é possível nesta etapa.' };
+}
+async function runTransition(s, t) {
+  if (!t) return false;
+  if (t.error) { toast(t.error, 'err'); return false; }
+  if (t.confirm && !await confirmDialog({ title: 'Confirmar mudança', message: esc(t.confirm), confirm: 'Confirmar' })) return false;
+  await api('POST', `/api/scripts/${s.id}/stage`, { action: t.action });
+  toast(t.msg);
+  return true;
 }
 
-function planningRows(list, { showClient = true } = {}) {
-  if (!list.length) return '';
-  return `<div class="list plist">
-    <div class="list-head"><span>${showClient ? 'Cliente / planejamento' : 'Planejamento'}</span><span>Andamento dos roteiros</span><span class="ta-r">Ações</span></div>
-    ${list.map((p) => `<div class="list-row ${p.archived ? 'is-archived' : ''}">
-      <a class="pl-id" href="#/planejamentos/${p.id}">
-        ${showClient ? avatar(p.client_logo, p.client_name, p.client_color, 'md') : `<span class="pl-ico">${ic('cal')}</span>`}
-        <span><b>${showClient ? `<span class="muted-b">[${esc(p.client_name)}]</span> ` : ''}${esc(p.name)}</b>
-        <span class="date-chip">${ic('cal')}${esc(period(p.start_date, p.end_date))}</span>
-        ${p.archived ? '<span class="tag tag-arch">Arquivado</span>' : ''}</span>
+/* ════════════════ Barra lateral ════════════════ */
+
+async function renderSidebar() {
+  const host = $('#side-clients');
+  if (!host) return;
+  try {
+    const clients = await api('GET', '/api/clients');
+    const cur = (location.hash.match(/^#\/clientes\/([^/]+)/) || [])[1];
+    host.innerHTML = clients.length
+      ? clients.map((c) => `<a class="side-client ${c.id === cur ? 'on' : ''}" href="#/clientes/${c.id}">${avatar(c.logo, c.name, c.color, 'xs')}<span>${esc(c.name)}</span>${c.count_atrasado ? '<i class="dot-late" title="Prazos vencidos"></i>' : ''}</a>`).join('')
+      : '<p class="side-empty">Nenhum cliente ainda.</p>';
+  } catch { /* noop */ }
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-action="toggle-side"]')) document.body.classList.toggle('side-open');
+  else if (e.target.closest('.side a') || e.target.closest('.side-backdrop')) document.body.classList.remove('side-open');
+});
+
+/* ════════════════ Componentes ════════════════ */
+
+const empty = (title, text, cta = '', icon = 'video') => `<div class="empty"><div class="empty-ico">${ic(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${cta}</div>`;
+
+function stageBar(p) {
+  const total = p.script_count;
+  if (!total) return '<div class="sbar empty-bar"></div><span class="muted small">Nenhuma atividade ainda</span>';
+  const seg = (n, cls, label) => (n ? `<i class="${cls}" style="flex:${n}" title="${n} ${label}"></i>` : '');
+  return `<div class="sbar">${seg(p.stage_concluido, 't-green', 'concluídas')}${seg(p.stage_producao, 't-violet', 'em produção')}${seg(p.stage_aprovacao, 't-blue', 'com o cliente')}${seg(p.stage_ajustes, 't-orange', 'com ajustes')}${seg(p.stage_rascunho, 't-gray', 'em criação')}</div>
+    <div class="sbar-legend">
+      <span>${p.stage_concluido}/${total} concluídas</span>
+      ${p.stage_aprovacao ? `<span class="c-blue">${p.stage_aprovacao} com o cliente</span>` : ''}
+      ${p.stage_ajustes ? `<span class="c-orange">${p.stage_ajustes} com ajustes</span>` : ''}
+      ${p.count_atrasado ? `<span class="c-red">${p.count_atrasado} atrasada${p.count_atrasado > 1 ? 's' : ''}</span>` : ''}
+    </div>`;
+}
+
+function planningCards(list, { showClient = true } = {}) {
+  return `<div class="pgrid">${list.map((p) => `
+    <article class="pcard ${p.archived ? 'is-archived' : ''}" style="--c:${esc(p.client_color || '#14b8a6')}">
+      <a class="pcard-main" href="#/planejamentos/${p.id}">
+        <div class="pcard-top">
+          ${showClient ? avatar(p.client_logo, p.client_name, p.client_color, 'sm') : ''}
+          <div class="pcard-t">
+            ${showClient ? `<span class="pcard-client">${esc(p.client_name)}</span>` : ''}
+            <b>${esc(p.name)}</b>
+          </div>
+          ${p.archived ? '<span class="sbadge t-gray">Arquivado</span>' : ''}
+        </div>
+        <div class="pcard-meta">${ic('cal')}${esc(period(p.start_date, p.end_date))}<span>·</span>${p.video_count} vídeo${p.video_count === 1 ? '' : 's'} · ${p.static_count} estático${p.static_count === 1 ? '' : 's'}</div>
+        ${stageBar(p)}
       </a>
-      <div class="pl-sum">${statusSummary(p)}</div>
-      <div class="row-actions">
-        <a class="btn btn-primary btn-sm" href="#/planejamentos/${p.id}">Gerenciar</a>
-        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="p" data-token="${p.share_token}" data-enabled="${p.share_enabled}" data-kind="planning" data-id="${p.id}" data-name="${esc(p.name)}" title="Copiar link do planejamento">${ic('link')}<span class="hide-md">Copiar link</span></button>
+      <div class="pcard-foot">
+        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="ap" data-token="${p.approval_token}" data-enabled="${p.approval_enabled}" data-kind="approval_planning" data-id="${p.id}" data-name="${esc(p.name)}">${ic('check')}Link de aprovação</button>
         ${menu([
-          { label: 'Compartilhar / gerenciar link', icon: 'link', data: { action: 'share', kind: 'planning', id: p.id, name: `${p.client_name} · ${p.name}` } },
-          { label: 'Abrir página pública', icon: 'ext', data: { action: 'open-public', prefix: 'p', token: p.share_token, enabled: p.share_enabled } },
+          { label: 'Copiar link do videomaker', icon: 'video', data: { action: 'copy', prefix: 'p', token: p.share_token, enabled: p.share_enabled, kind: 'planning', id: p.id, name: p.name } },
+          { label: 'Gerenciar links', icon: 'link', data: { action: 'share', kind: 'approval_planning', id: p.id, name: `${p.client_name} · ${p.name}` } },
           '-',
           { label: 'Editar planejamento', icon: 'edit', data: { action: 'edit-planning', id: p.id } },
           { label: p.archived ? 'Restaurar (desarquivar)' : 'Arquivar', icon: 'archive', data: { action: 'archive-planning', id: p.id, archived: p.archived ? '0' : '1' } },
           { label: 'Excluir planejamento', icon: 'trash', danger: true, data: { action: 'delete-planning', id: p.id, name: p.name } },
         ])}
       </div>
-    </div>`).join('')}
-  </div>`;
+    </article>`).join('')}</div>`;
 }
 
-function scriptRows(list, { showContext = true } = {}) {
+function activityRows(list, { showContext = true } = {}) {
   if (!list.length) return '';
-  return `<div class="list slist ${showContext ? '' : 'no-ctx'}">
-    <div class="list-head"><span>Roteiro</span><span>Publicação</span><span>Envio do material</span><span>Status</span><span class="ta-r">Ações</span></div>
-    ${list.map((s) => {
-      const dl = deadlineState(s);
-      return `<div class="list-row ${dl ? 'row-' + dl.cls : ''} ${s.status === 'finalizado' ? 'row-done' : ''}">
-        <a class="s-name" href="#/roteiro/${s.id}">
-          <span class="s-ico">${ic('video')}</span>
-          <span><b>${esc(s.name)}</b>${showContext ? `<small>${esc(s.client_name)} · ${esc(s.planning_name)}</small>` : ''}
-          ${s.reference_url ? '<small class="ref-mini">' + ic('link') + 'com referência</small>' : ''}</span>
-        </a>
-        <div class="s-date"><span class="m-label">Publicação</span>${esc(fmtDate(s.publish_date))}</div>
-        <div class="s-date"><span class="m-label">Envio até</span>${esc(fmtDate(s.deadline_date))}${dl ? `<span class="dl dl-${dl.cls}">${esc(dl.label)}</span>` : ''}</div>
-        <div class="s-status">${statusSelect(s)}</div>
-        <div class="row-actions">
-          <a class="icon-btn" href="#/roteiro/${s.id}" title="Editar roteiro">${ic('edit')}</a>
-          <button class="icon-btn" data-action="copy" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}" title="Copiar link de visualização">${ic('link')}</button>
-          ${menu([
-            { label: 'Copiar link de visualização', icon: 'copy', data: { action: 'copy', prefix: 'r', token: s.share_token, enabled: s.share_enabled, kind: 'script', id: s.id, name: s.name } },
-            { label: 'Abrir página pública', icon: 'ext', data: { action: 'open-public', prefix: 'r', token: s.share_token, enabled: s.share_enabled } },
-            { label: 'Gerenciar link', icon: 'link', data: { action: 'share', kind: 'script', id: s.id, name: s.name } },
-            '-',
-            { label: 'Editar', icon: 'edit', data: { action: 'goto', href: `#/roteiro/${s.id}` } },
-            { label: 'Duplicar', icon: 'dup', data: { action: 'duplicate-script', id: s.id } },
-            { label: 'Excluir', icon: 'trash', danger: true, data: { action: 'delete-script', id: s.id, name: s.name } },
-          ])}
-        </div>
-      </div>`;
-    }).join('')}
-  </div>`;
+  return `<div class="alist">${list.map((s) => {
+    const dl = deadlineState({ ...s, status: s.stage === 'concluido' ? 'finalizado' : s.status });
+    return `<div class="arow ${dl ? 'row-' + dl.cls : ''}">
+      <a class="arow-main" href="#/atividade/${s.id}">
+        ${s.cover_id ? `<img class="thumb" src="${coverUrl(s.cover_id)}" alt="" loading="lazy">` : `<span class="thumb thumb-ico k-${s.kind}">${ic(KIND[s.kind].icon)}</span>`}
+        <span class="arow-t"><b>${esc(s.name)}</b><small>${kindChip(s)}${showContext ? ` <span class="ctx">${esc(s.client_name)} · ${esc(s.planning_name)}</span>` : ''}</small></span>
+      </a>
+      <div class="arow-d"><span class="m-label">Publicação</span>${esc(fmtDate(s.publish_date))}</div>
+      <div class="arow-d"><span class="m-label">Prazo</span>${esc(fmtDate(s.deadline_date))}${dl ? `<span class="dl dl-${dl.cls}">${esc(dl.label)}</span>` : ''}</div>
+      <div class="arow-s">${s.kind === 'video' && ['producao', 'concluido'].includes(s.stage) ? statusSelect(s) : stageBadge(s)}</div>
+      <div class="row-actions">${cardMenu(s)}</div>
+    </div>`;
+  }).join('')}</div>`;
 }
 
-const empty = (title, text, cta = '') => `<div class="empty"><div class="empty-ico">${ic('video')}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${cta}</div>`;
+function cardMenu(s) {
+  return menu([
+    { label: 'Abrir atividade', icon: 'edit', data: { action: 'goto', href: `#/atividade/${s.id}` } },
+    s.needs_approval && s.stage !== 'rascunho' ? { label: 'Copiar link de aprovação', icon: 'check', data: { action: 'copy', prefix: 'ai', token: s.approval_token, enabled: s.approval_enabled, kind: 'approval_script', id: s.id, name: s.name } } : null,
+    s.kind === 'video' ? { label: 'Copiar link do videomaker', icon: 'video', data: { action: 'copy', prefix: 'r', token: s.share_token, enabled: s.share_enabled, kind: 'script', id: s.id, name: s.name } } : null,
+    '-',
+    { label: 'Duplicar', icon: 'dup', data: { action: 'duplicate-script', id: s.id } },
+    { label: 'Excluir', icon: 'trash', danger: true, data: { action: 'delete-script', id: s.id, name: s.name } },
+  ]);
+}
+
+function boardCard(s) {
+  const dl = deadlineState({ ...s, status: s.stage === 'concluido' ? 'finalizado' : s.status });
+  const warn = s.stage === 'ajustes' || s.stage === 'ajustes_arte';
+  const sub = warn ? `<span class="c-orange">✎ ${esc(STAGE[s.stage].short)}</span>` : prodLabel(s) ? `<span>${esc(prodLabel(s))}</span>` : '';
+  return `<article class="bcard ${warn ? 'is-warn' : ''} ${dl ? 'is-' + dl.cls : ''}" draggable="true" data-id="${s.id}">
+    ${s.cover_id ? `<img class="bcover" src="${coverUrl(s.cover_id)}" alt="" loading="lazy" draggable="false">` : ''}
+    <div class="bcard-top">${kindChip(s)}${cardMenu(s)}</div>
+    <a class="bcard-name" href="#/atividade/${s.id}" draggable="false">${esc(s.name)}</a>
+    <div class="bcard-meta">
+      <span title="Publicação">${ic('cal')}${esc(fmtDate(s.publish_date))}</span>
+      ${dl ? `<span class="dl-${dl.cls}">${esc(dl.label)}</span>` : s.deadline_date && s.stage !== 'concluido' ? `<span title="Prazo">Prazo ${esc(fmtDate(s.deadline_date).slice(0, 5))}</span>` : ''}
+    </div>
+    ${sub ? `<div class="bcard-sub">${sub}</div>` : ''}
+  </article>`;
+}
 
 /* ════════════════ Telas ════════════════ */
 
 const ui = {
   clientsQ: '',
-  plannings: { tab: 'planejamentos', client: '', from: '', to: '', status: '', q: '', archived: '0', prazo: '' },
-  planning: { status: '', q: '' },
-  client: { archived: '0', status: '', q: '' },
+  plannings: { tab: 'planejamentos', client: '', from: '', to: '', q: '', archived: '0', kind: '', stage: '', prazo: '' },
+  board: { mode: 'quadro', kind: '', q: '' },
+  client: { archived: '0', kind: '', q: '' },
 };
 
+/* ── Painel ── */
+async function viewDashboard() {
+  const [withClient, adjust, late, soon, recent, prod] = await Promise.all([
+    api('GET', '/api/scripts?stage=aprovacao&archived=0'),
+    api('GET', '/api/scripts?stage=ajustes&archived=0'),
+    api('GET', '/api/scripts?prazo=atrasado&archived=0'),
+    api('GET', '/api/scripts?prazo=proximo&archived=0'),
+    api('GET', '/api/recent-decisions'),
+    api('GET', '/api/scripts?stage=producao&archived=0'),
+  ]);
+  const h = new Date().getHours();
+  const hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const when = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const mini = (list, emptyTxt) => (list.length ? `<div class="mini">${list.slice(0, 8).map((s) => `
+      <a class="mini-row" href="#/atividade/${s.id}">${avatar(s.client_logo, s.client_name, s.client_color, 'xs')}
+        <span><b>${esc(s.name)}</b><small>${esc(s.client_name)} · ${esc(s.planning_name)}</small></span>${kindChip(s)}</a>`).join('')}
+      ${list.length > 8 ? `<p class="muted small more">+ ${list.length - 8} outras</p>` : ''}</div>` : `<p class="muted small pad">${esc(emptyTxt)}</p>`);
+  const attention = [...adjust, ...late.filter((x) => !adjust.find((a) => a.id === x.id))];
+  app.innerHTML = `
+    <div class="page-head"><div><h1>${hello}!</h1><p class="muted">Tudo o que precisa da sua atenção, em um só lugar.</p></div>
+      <div class="ph-actions"><button class="btn btn-primary" data-action="new-planning">${ic('plus')} Novo planejamento</button></div></div>
+    <div class="kpis">
+      <a class="kpi" href="#/planejamentos" data-action="dash-filter" data-stage="aprovacao"><b>${withClient.length}</b><span>Com o cliente</span><i class="t-blue"></i></a>
+      <a class="kpi" href="#/planejamentos" data-action="dash-filter" data-stage="ajustes"><b>${adjust.length}</b><span>Ajustes pedidos</span><i class="t-orange"></i></a>
+      <a class="kpi" href="#/planejamentos" data-action="dash-filter" data-stage="producao"><b>${prod.length}</b><span>Em produção</span><i class="t-violet"></i></a>
+      <a class="kpi ${late.length ? 'kpi-late' : ''}" href="#/planejamentos" data-action="dash-filter" data-prazo="atrasado"><b>${late.length}</b><span>Prazos vencidos</span><i class="t-red"></i></a>
+      <a class="kpi" href="#/planejamentos" data-action="dash-filter" data-prazo="proximo"><b>${soon.length}</b><span>Prazo nos próximos 3 dias</span><i class="t-yellow"></i></a>
+    </div>
+    <div class="dash">
+      <section class="panel"><h2>${ic('alert')} Precisa de atenção</h2>${mini(attention, 'Nada pendente. Tudo em dia! 🎉')}</section>
+      <section class="panel"><h2>${ic('check')} Aguardando o cliente</h2>${mini(withClient, 'Nenhum conteúdo aguardando aprovação.')}</section>
+      <section class="panel span2"><h2>${ic('chat')} Últimas respostas dos clientes</h2>
+        ${recent.length ? `<div class="feed">${recent.map((a) => `<a class="feed-row" href="#/atividade/${a.script_id}">
+          <span class="fdot ${a.decision === 'aprovado' ? 't-green' : 't-orange'}"></span>
+          <span><b>${esc(a.author || 'Cliente')}</b> ${a.decision === 'aprovado' ? (a.phase === 'arte' ? 'aprovou a arte de' : 'aprovou o conteúdo de') : (a.phase === 'arte' ? 'pediu ajustes na arte de' : 'pediu ajustes no conteúdo de')} <b>${esc(a.name)}</b>
+          <small>${esc(a.client_name)} · ${esc(a.planning_name)} · ${esc(when(a.created_at))}</small>
+          ${a.comment ? `<q>${esc(a.comment)}</q>` : ''}</span></a>`).join('')}</div>` : '<p class="muted small pad">As respostas dos clientes aparecem aqui.</p>'}
+      </section>
+    </div>`;
+}
+
+/* ── Clientes ── */
 async function viewClients() {
   const clients = await api('GET', '/api/clients');
   const q = ui.clientsQ.toLowerCase();
   const list = clients.filter((c) => !q || c.name.toLowerCase().includes(q));
   app.innerHTML = `
-    <div class="page-head">
-      <div class="ph-title"><h1>Clientes</h1><span class="count">${clients.length}</span></div>
+    <div class="page-head"><div><h1>Clientes <span class="count">${clients.length}</span></h1></div>
       <div class="ph-actions">
         <div class="search">${ic('search')}<input id="cq" type="search" placeholder="Buscar cliente…" value="${esc(ui.clientsQ)}"></div>
         <button class="btn btn-primary" data-action="new-client">${ic('plus')} Novo cliente</button>
-      </div>
-    </div>
-    ${!clients.length ? empty('Nenhum cliente cadastrado', 'Comece adicionando o primeiro cliente da Atama.', `<button class="btn btn-primary" data-action="new-client">${ic('plus')} Adicionar cliente</button>`)
-    : !list.length ? empty('Nenhum cliente encontrado', 'Tente outro termo de busca.')
-    : `<div class="client-grid">${list.map((c) => `
-      <article class="client-card" style="--c:${esc(c.color || '#0a6cd6')}">
-        <div class="cc-tools">
-          <button class="icon-btn" data-action="edit-client" data-id="${c.id}" title="Editar cliente">${ic('edit')}</button>
-          <button class="icon-btn" data-action="delete-client" data-id="${c.id}" data-name="${esc(c.name)}" title="Excluir cliente">${ic('trash')}</button>
+      </div></div>
+    ${!clients.length ? empty('Nenhum cliente cadastrado', 'Comece adicionando o primeiro cliente da Atama.', `<button class="btn btn-primary" data-action="new-client">${ic('plus')} Adicionar cliente</button>`, 'users')
+    : !list.length ? empty('Nenhum cliente encontrado', 'Tente outro termo de busca.', '', 'search')
+    : `<div class="ctable">
+      <div class="ct-head"><span>Cliente</span><span>Planejamentos ativos</span><span>Atividades</span><span>Situação</span><span></span></div>
+      ${list.map((c) => `<div class="ct-row" style="--c:${esc(c.color || '#14b8a6')}">
+        <a class="ct-name" href="#/clientes/${c.id}">${avatar(c.logo, c.name, c.color, 'md')}<span><b>${esc(c.name)}</b><small>${esc(c.instagram || c.contact_name || '—')}</small></span></a>
+        <div><span class="m-label">Planejamentos ativos</span>${c.active_planning_count}</div>
+        <div><span class="m-label">Atividades</span>${c.script_count}</div>
+        <div class="ct-tags">
+          ${c.count_atrasado ? `<span class="sbadge t-red">${c.count_atrasado} atrasada${c.count_atrasado > 1 ? 's' : ''}</span>` : ''}
+          ${c.script_count && !c.count_atrasado ? '<span class="sbadge t-green">Em dia</span>' : ''}
+          ${!c.script_count ? '<span class="muted small">Sem atividades</span>' : ''}
         </div>
-        <a class="cc-main" href="#/clientes/${c.id}">
-          ${avatar(c.logo, c.name, c.color, 'xl')}
-          <h3>${esc(c.name)}</h3>
-          <p class="cc-meta">${c.active_planning_count} planejamento${c.active_planning_count === 1 ? '' : 's'} ativo${c.active_planning_count === 1 ? '' : 's'} · ${c.script_count} roteiro${c.script_count === 1 ? '' : 's'}</p>
-          <div class="cc-tags">
-            ${c.count_aguardando ? `<span class="tag tag-aguardando">${c.count_aguardando} aguardando</span>` : ''}
-            ${c.count_edicao ? `<span class="tag tag-edicao">${c.count_edicao} em edição</span>` : ''}
-            ${c.count_atrasado ? `<span class="tag tag-late">${c.count_atrasado} atrasado${c.count_atrasado > 1 ? 's' : ''}</span>` : ''}
-            ${c.script_count && !c.count_aguardando && !c.count_edicao ? '<span class="tag tag-finalizado">Tudo finalizado</span>' : ''}
-          </div>
-        </a>
-        <div class="cc-label">Planejamentos</div>
-        <div class="cc-foot">
-          <a class="btn btn-soft btn-sm" href="#/clientes/${c.id}">Ver todos (${c.planning_count})</a>
-          <button class="btn btn-primary btn-sm" data-action="new-planning" data-client="${c.id}">${ic('plus')} Novo</button>
+        <div class="row-actions">
+          <button class="btn btn-ghost btn-sm" data-action="new-planning" data-client="${c.id}">${ic('plus')}<span class="hide-md">Planejamento</span></button>
+          ${menu([
+            { label: 'Editar cliente', icon: 'edit', data: { action: 'edit-client', id: c.id } },
+            { label: 'Copiar link do videomaker', icon: 'video', data: { action: 'copy', prefix: 'c', token: c.share_token, enabled: c.share_enabled, kind: 'client', id: c.id, name: c.name } },
+            '-',
+            { label: 'Excluir cliente', icon: 'trash', danger: true, data: { action: 'delete-client', id: c.id, name: c.name } },
+          ])}
         </div>
-      </article>`).join('')}</div>`}`;
+      </div>`).join('')}</div>`}`;
   const cq = $('#cq');
   if (cq) cq.addEventListener('input', debounce(() => { ui.clientsQ = cq.value; viewClients().then(() => { const n = $('#cq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 200));
 }
 
 async function viewClient(id) {
   const st = ui.client;
-  if (st.id !== id) Object.assign(st, { id, archived: '0', status: '', q: '' });
+  if (st.id !== id) Object.assign(st, { id, archived: '0', kind: '', q: '' });
+  const qs = new URLSearchParams({ client: id });
+  if (st.kind) qs.set('kind', st.kind);
+  if (st.q) qs.set('q', st.q);
   const [c, plannings, scripts] = await Promise.all([
     api('GET', `/api/clients/${id}`),
     api('GET', `/api/plannings?client=${id}&archived=${st.archived}`),
-    api('GET', `/api/scripts?client=${id}${st.status ? '&status=' + st.status : ''}${st.q ? '&q=' + encodeURIComponent(st.q) : ''}`),
+    api('GET', '/api/scripts?' + qs),
   ]);
   const contact = [
-    c.contact_name && `<span>${esc(c.contact_name)}</span>`,
-    c.contact_phone && `<span>${esc(c.contact_phone)}</span>`,
-    c.contact_email && `<a href="mailto:${esc(c.contact_email)}">${esc(c.contact_email)}</a>`,
-    c.instagram && `<a href="https://instagram.com/${esc(c.instagram.replace(/^@/, ''))}" target="_blank" rel="noopener">${esc(c.instagram.startsWith('@') ? c.instagram : '@' + c.instagram)}</a>`,
-  ].filter(Boolean).join('<i class="dot-sep"></i>');
-
+    c.contact_name && `<span>${ic('users')}${esc(c.contact_name)}</span>`,
+    c.contact_phone && `<span>${ic('phone')}${esc(c.contact_phone)}</span>`,
+    c.contact_email && `<a href="mailto:${esc(c.contact_email)}">${ic('mail')}${esc(c.contact_email)}</a>`,
+    c.instagram && `<a href="https://instagram.com/${esc(c.instagram.replace(/^@/, ''))}" target="_blank" rel="noopener">${ic('at')}${esc(c.instagram.replace(/^@/, ''))}</a>`,
+  ].filter(Boolean).join('');
   app.innerHTML = `
-    <nav class="crumbs"><a href="#/clientes">Clientes</a><span>/</span><b>${esc(c.name)}</b></nav>
-    <section class="hero" style="--c:${esc(c.color || '#0a6cd6')}">
+    <nav class="crumbs"><a href="#/clientes">Clientes</a>${ic('chev')}<b>${esc(c.name)}</b></nav>
+    <section class="chero" style="--c:${esc(c.color || '#14b8a6')}">
       ${avatar(c.logo, c.name, c.color, 'xl')}
-      <div class="hero-txt">
-        <h1>${esc(c.name)}</h1>
-        ${contact ? `<div class="contact">${contact}</div>` : ''}
-        ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
-      </div>
+      <div class="chero-t"><h1>${esc(c.name)}</h1>${contact ? `<div class="contact">${contact}</div>` : ''}${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}</div>
       <div class="hero-actions">
-        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="c" data-token="${c.share_token}" data-enabled="${c.share_enabled}" data-kind="client" data-id="${c.id}" data-name="${esc(c.name)}">${ic('link')} Copiar link do cliente</button>
         <button class="btn btn-ghost btn-sm" data-action="edit-client" data-id="${c.id}">${ic('edit')} Editar</button>
         ${menu([
-          { label: 'Gerenciar link do cliente', icon: 'link', data: { action: 'share', kind: 'client', id: c.id, name: c.name } },
-          { label: 'Abrir página pública', icon: 'ext', data: { action: 'open-public', prefix: 'c', token: c.share_token, enabled: c.share_enabled } },
+          { label: 'Copiar link do videomaker (cliente)', icon: 'video', data: { action: 'copy', prefix: 'c', token: c.share_token, enabled: c.share_enabled, kind: 'client', id: c.id, name: c.name } },
+          { label: 'Gerenciar link do videomaker', icon: 'link', data: { action: 'share', kind: 'client', id: c.id, name: c.name } },
           '-',
           { label: 'Excluir cliente', icon: 'trash', danger: true, data: { action: 'delete-client', id: c.id, name: c.name, back: '1' } },
         ])}
       </div>
     </section>
-
-    <div class="stats">
-      <div class="stat"><b>${c.active_planning_count}</b><span>Planejamentos ativos</span></div>
-      <div class="stat"><b>${c.script_count}</b><span>Roteiros no total</span></div>
-      <div class="stat s-aguardando"><b>${c.count_aguardando}</b><span>Aguardando material</span></div>
-      <div class="stat s-edicao"><b>${c.count_edicao}</b><span>Em edição</span></div>
-      <div class="stat s-finalizado"><b>${c.count_finalizado}</b><span>Finalizados</span></div>
-      <div class="stat ${c.count_atrasado ? 's-late' : ''}"><b>${c.count_atrasado}</b><span>Prazos vencidos</span></div>
-    </div>
-
     <section class="section">
-      <div class="section-head">
-        <h2>Planejamentos</h2>
-        <div class="seg" role="tablist">
-          <button class="${st.archived === '0' ? 'on' : ''}" data-action="client-archived" data-v="0">Ativos</button>
-          <button class="${st.archived === '1' ? 'on' : ''}" data-action="client-archived" data-v="1">Arquivados</button>
-        </div>
-        <button class="btn btn-primary btn-sm ml-auto" data-action="new-planning" data-client="${c.id}">${ic('plus')} Novo planejamento</button>
-      </div>
-      ${plannings.length ? planningRows(plannings, { showClient: false })
-        : st.archived === '1' ? empty('Nenhum planejamento arquivado', 'Planejamentos arquivados ficam guardados aqui como histórico.')
-        : empty('Nenhum planejamento ativo', 'Crie o primeiro planejamento deste cliente, por exemplo "Janeiro 2027".', `<button class="btn btn-primary" data-action="new-planning" data-client="${c.id}">${ic('plus')} Criar planejamento</button>`)}
+      <div class="section-head"><h2>Planejamentos</h2>
+        <div class="seg"><button class="${st.archived === '0' ? 'on' : ''}" data-action="client-archived" data-v="0">Ativos</button><button class="${st.archived === '1' ? 'on' : ''}" data-action="client-archived" data-v="1">Arquivados</button></div>
+        <button class="btn btn-primary btn-sm ml-auto" data-action="new-planning" data-client="${c.id}">${ic('plus')} Novo planejamento</button></div>
+      ${plannings.length ? planningCards(plannings, { showClient: false })
+        : st.archived === '1' ? empty('Nenhum planejamento arquivado', 'Planejamentos arquivados ficam guardados aqui como histórico.', '', 'archive')
+        : empty('Nenhum planejamento ativo', 'Crie o primeiro planejamento deste cliente, por exemplo "Janeiro 2027".', `<button class="btn btn-primary" data-action="new-planning" data-client="${c.id}">${ic('plus')} Criar planejamento</button>`, 'cal')}
     </section>
-
     <section class="section">
-      <div class="section-head">
-        <h2>Todos os roteiros do cliente</h2>
-        <span class="muted small">Inclui planejamentos anteriores e arquivados</span>
-      </div>
-      <div class="filters">
-        <div class="search">${ic('search')}<input id="csq" type="search" placeholder="Pesquisar roteiro pelo nome…" value="${esc(st.q)}"></div>
-        ${statusChips(st.status, 'client-status')}
-      </div>
-      ${scripts.length ? scriptRows(scripts.map((s) => ({ ...s })), { showContext: true }) : empty('Nenhum roteiro encontrado', st.q || st.status ? 'Ajuste a busca ou os filtros.' : 'Os roteiros criados nos planejamentos aparecem aqui.')}
+      <div class="section-head"><h2>Todas as atividades</h2><span class="muted small">inclui planejamentos anteriores e arquivados</span></div>
+      <div class="filters"><div class="search">${ic('search')}<input id="csq" type="search" placeholder="Pesquisar pelo nome…" value="${esc(st.q)}"></div>${kindChips(st.kind, 'client-kind')}</div>
+      ${scripts.length ? activityRows(scripts) : empty('Nenhuma atividade encontrada', st.q || st.kind ? 'Ajuste a busca ou os filtros.' : 'As atividades criadas nos planejamentos aparecem aqui.')}
     </section>`;
   const csq = $('#csq');
   csq.addEventListener('input', debounce(() => { st.q = csq.value; viewClient(id).then(() => { const n = $('#csq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250));
 }
 
-function statusChips(cur, action, extra = []) {
-  const items = [['', 'Todos'], ['aguardando', 'Aguardando material'], ['edicao', 'Em edição'], ['finalizado', 'Finalizado'], ...extra];
-  return `<div class="chips">${items.map(([v, l]) => `<button class="chip ${v === cur ? 'on' : ''}" data-action="${action}" data-v="${v}">${v && STATUS[v] ? `<i class="c-${v}"></i>` : v === 'atrasado' ? '<i class="c-late"></i>' : v === 'proximo' ? '<i class="c-soon"></i>' : ''}${esc(l)}</button>`).join('')}</div>`;
+function kindChips(cur, action) {
+  return `<div class="chips">${[['', 'Todos'], ['video', 'Vídeos'], ['estatico', 'Estáticos']].map(([v, l]) => `<button class="chip ${v === cur ? 'on' : ''}" data-action="${action}" data-v="${v}">${v ? ic(KIND[v].icon) : ''}${l}</button>`).join('')}</div>`;
+}
+function stageChips(cur, action) {
+  const items = [['', 'Todas as etapas'], ['rascunho', 'Em criação'], ['aprovacao', 'Com o cliente'], ['ajustes', 'Ajustes pedidos'], ['producao', 'Produção'], ['concluido', 'Concluído'], ['proximo', 'Prazo próximo'], ['atrasado', 'Prazo vencido']];
+  return `<div class="chips">${items.map(([v, l]) => `<button class="chip ${v === cur ? 'on' : ''}" data-action="${action}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
 
+/* ── Planejamentos ── */
 async function viewPlannings() {
   const st = ui.plannings;
   const qs = new URLSearchParams();
@@ -827,56 +945,36 @@ async function viewPlannings() {
   if (st.from) qs.set('from', st.from);
   if (st.to) qs.set('to', st.to);
   if (st.q) qs.set('q', st.q);
+  const clients = await api('GET', '/api/clients');
   let data, scripts;
-  const [clients, dash] = await Promise.all([api('GET', '/api/clients'), api('GET', '/api/dashboard')]);
   if (st.tab === 'planejamentos') {
     qs.set('archived', st.archived);
     data = await api('GET', '/api/plannings?' + qs);
-    if (st.status) data = data.filter((p) => p['count_' + st.status] > 0);
   } else {
-    if (st.status) qs.set('status', st.status);
+    if (st.kind) qs.set('kind', st.kind);
+    if (st.stage) qs.set('stage', st.stage);
     if (st.prazo) qs.set('prazo', st.prazo);
     scripts = await api('GET', '/api/scripts?' + qs);
   }
-  const anyFilter = st.client || st.from || st.to || st.q || st.status || st.prazo;
-
+  const anyFilter = st.client || st.from || st.to || st.q || st.kind || st.stage || st.prazo;
   app.innerHTML = `
-    <div class="page-head">
-      <div class="ph-title"><h1>Planejamentos</h1></div>
-      <div class="ph-actions">
-        <button class="btn btn-ghost" data-action="share" data-kind="global" data-id="all">${ic('link')} Link geral de todos os roteiros</button>
-        <button class="btn btn-primary" data-action="new-planning">${ic('plus')} Novo planejamento</button>
-      </div>
-    </div>
-
-    ${dash.atrasados || dash.proximos ? `<div class="alerts">
-      ${dash.atrasados ? `<button class="alert alert-late" data-action="prazo" data-v="atrasado">${ic('alert')}<b>${dash.atrasados}</b> roteiro${dash.atrasados > 1 ? 's' : ''} com prazo de envio vencido</button>` : ''}
-      ${dash.proximos ? `<button class="alert alert-soon" data-action="prazo" data-v="proximo">${ic('cal')}<b>${dash.proximos}</b> com prazo nos próximos 3 dias</button>` : ''}
-    </div>` : ''}
-
+    <div class="page-head"><div><h1>Planejamentos</h1></div>
+      <div class="ph-actions"><button class="btn btn-primary" data-action="new-planning">${ic('plus')} Novo planejamento</button></div></div>
     <div class="tabs">
-      <button class="${st.tab === 'planejamentos' ? 'on' : ''}" data-action="tab" data-v="planejamentos">Por planejamento</button>
-      <button class="${st.tab === 'roteiros' ? 'on' : ''}" data-action="tab" data-v="roteiros">Todos os roteiros</button>
+      <button class="${st.tab === 'planejamentos' ? 'on' : ''}" data-action="tab" data-v="planejamentos">${ic('board')} Planejamentos</button>
+      <button class="${st.tab === 'atividades' ? 'on' : ''}" data-action="tab" data-v="atividades">${ic('list')} Todas as atividades</button>
     </div>
-
     <div class="toolbar">
-      <div class="search">${ic('search')}<input id="pq" type="search" placeholder="${st.tab === 'roteiros' ? 'Pesquisar pelo nome do roteiro…' : 'Pesquisar planejamento ou cliente…'}" value="${esc(st.q)}"></div>
+      <div class="search">${ic('search')}<input id="pq" type="search" placeholder="${st.tab === 'atividades' ? 'Pesquisar pelo nome da atividade…' : 'Pesquisar planejamento ou cliente…'}" value="${esc(st.q)}"></div>
       <select id="pc" class="sel" aria-label="Cliente"><option value="">Todos os clientes</option>${clients.map((c) => `<option value="${c.id}" ${c.id === st.client ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      <div class="range"><span>${st.tab === 'roteiros' ? 'Publicação' : 'Período'}</span>${dateField({ id: 'pf', value: st.from, label: 'Data inicial', compact: true })}<span>até</span>${dateField({ id: 'pt', value: st.to, label: 'Data final', compact: true })}</div>
-      ${st.tab === 'planejamentos' ? `<div class="seg">
-        <button class="${st.archived === '0' ? 'on' : ''}" data-action="archived" data-v="0">Ativos</button>
-        <button class="${st.archived === '1' ? 'on' : ''}" data-action="archived" data-v="1">Arquivados</button>
-      </div>` : ''}
+      <div class="range"><span>${st.tab === 'atividades' ? 'Publicação' : 'Período'}</span>${dateField({ id: 'pf', value: st.from, label: 'Data inicial', compact: true })}<span>até</span>${dateField({ id: 'pt', value: st.to, label: 'Data final', compact: true })}</div>
+      ${st.tab === 'planejamentos' ? `<div class="seg"><button class="${st.archived === '0' ? 'on' : ''}" data-action="archived" data-v="0">Ativos</button><button class="${st.archived === '1' ? 'on' : ''}" data-action="archived" data-v="1">Arquivados</button></div>` : ''}
       ${anyFilter ? '<button class="btn btn-link btn-sm" data-action="clear-filters">Limpar filtros</button>' : ''}
     </div>
-    ${statusChips(st.tab === 'roteiros' && st.prazo ? st.prazo : st.status, 'pstatus', st.tab === 'roteiros' ? [['proximo', 'Prazo próximo'], ['atrasado', 'Prazo vencido']] : [])}
-
-    <div class="mt">
-    ${st.tab === 'planejamentos'
-      ? (data.length ? planningRows(data) : empty(anyFilter ? 'Nenhum planejamento encontrado' : st.archived === '1' ? 'Nenhum planejamento arquivado' : 'Nenhum planejamento ainda', anyFilter ? 'Ajuste os filtros para ver mais resultados.' : 'Entre em um cliente e crie o primeiro planejamento.', anyFilter ? '' : `<button class="btn btn-primary" data-action="new-planning">${ic('plus')} Novo planejamento</button>`))
-      : (scripts.length ? `<p class="muted small result-count">${scripts.length} roteiro${scripts.length > 1 ? 's' : ''}</p>${scriptRows(scripts)}` : empty('Nenhum roteiro encontrado', anyFilter ? 'Ajuste os filtros para ver mais resultados.' : 'Os roteiros cadastrados em qualquer planejamento aparecem aqui.'))}
-    </div>`;
-
+    ${st.tab === 'atividades' ? `<div class="filters">${kindChips(st.kind, 'p-kind')}${stageChips(st.prazo || st.stage, 'p-stage')}</div>` : ''}
+    <div class="mt">${st.tab === 'planejamentos'
+      ? (data.length ? planningCards(data) : empty(anyFilter ? 'Nenhum planejamento encontrado' : st.archived === '1' ? 'Nenhum planejamento arquivado' : 'Nenhum planejamento ainda', anyFilter ? 'Ajuste os filtros para ver mais resultados.' : 'Crie o primeiro planejamento para começar a montar o quadro de atividades.', anyFilter ? '' : `<button class="btn btn-primary" data-action="new-planning">${ic('plus')} Novo planejamento</button>`, 'board'))
+      : (scripts.length ? `<p class="muted small result-count">${scripts.length} atividade${scripts.length > 1 ? 's' : ''}</p>${activityRows(scripts)}` : empty('Nenhuma atividade encontrada', anyFilter ? 'Ajuste os filtros para ver mais resultados.' : 'As atividades de todos os planejamentos aparecem aqui.'))}</div>`;
   const reload = () => viewPlannings();
   const pq = $('#pq');
   pq.addEventListener('input', debounce(() => { st.q = pq.value; reload().then(() => { const n = $('#pq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250));
@@ -885,133 +983,298 @@ async function viewPlannings() {
   $('#pt').addEventListener('change', (e) => { st.to = e.target.value; reload(); });
 }
 
-async function viewPlanning(id) {
-  const st = ui.planning;
-  if (st.id !== id) Object.assign(st, { id, status: '', q: '' });
+/* ── Quadro do planejamento ── */
+async function viewBoard(id) {
+  const st = ui.board;
+  if (st.id !== id) Object.assign(st, { id, kind: '', q: '' });
   const p = await api('GET', `/api/plannings/${id}`);
   const q = st.q.toLowerCase();
-  const list = p.scripts.filter((s) => (!st.status || (st.status === 'atrasado' ? deadlineState(s)?.cls === 'late' : st.status === 'proximo' ? deadlineState(s)?.cls === 'soon' : s.status === st.status)) && (!q || s.name.toLowerCase().includes(q)));
+  const list = p.scripts.filter((s) => (!st.kind || s.kind === st.kind) && (!q || s.name.toLowerCase().includes(q)));
+  const byCol = Object.fromEntries(COLUMNS.map((c) => [c.id, []]));
+  list.forEach((s) => byCol[STAGE[s.stage].col].push(s));
 
   app.innerHTML = `
-    <nav class="crumbs"><a href="#/planejamentos">Planejamentos</a><span>/</span><a href="#/clientes/${p.client_id}">${esc(p.client_name)}</a><span>/</span><b>${esc(p.name)}</b></nav>
-    <section class="plan-hero">
-      <div class="ph-id">
-        ${avatar(p.client_logo, p.client_name, p.client_color, 'lg')}
-        <div>
-          <h1><span class="muted-b">[${esc(p.client_name)}]</span> ${esc(p.name)}</h1>
-          <span class="date-chip">${ic('cal')}${esc(period(p.start_date, p.end_date))}</span>
-          ${p.archived ? '<span class="tag tag-arch">Arquivado</span>' : ''}
-        </div>
-      </div>
+    <nav class="crumbs"><a href="#/planejamentos">Planejamentos</a>${ic('chev')}<a href="#/clientes/${p.client_id}">${esc(p.client_name)}</a>${ic('chev')}<b>${esc(p.name)}</b></nav>
+    <div class="board-head">
+      <div class="bh-id">${avatar(p.client_logo, p.client_name, p.client_color, 'lg')}
+        <div><h1>${esc(p.client_name)} <span class="sep">·</span> ${esc(p.name)}</h1>
+        <span class="muted">${ic('cal')} ${esc(period(p.start_date, p.end_date))} · ${p.script_count} atividade${p.script_count === 1 ? '' : 's'}${p.archived ? ' · <b>Arquivado</b>' : ''}</span></div></div>
       <div class="hero-actions">
-        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="p" data-token="${p.share_token}" data-enabled="${p.share_enabled}" data-kind="planning" data-id="${p.id}" data-name="${esc(p.name)}">${ic('link')} Copiar link do planejamento</button>
-        <button class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="p" data-token="${p.share_token}" data-enabled="${p.share_enabled}" title="Ver como o profissional verá">${ic('ext')}<span class="hide-md">Visualizar</span></button>
+        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="ap" data-token="${p.approval_token}" data-enabled="${p.approval_enabled}" data-kind="approval_planning" data-id="${p.id}" data-name="${esc(p.name)}">${ic('check')} Link de aprovação</button>
+        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="p" data-token="${p.share_token}" data-enabled="${p.share_enabled}" data-kind="planning" data-id="${p.id}" data-name="${esc(p.name)}">${ic('video')} Link do videomaker</button>
+        <button class="btn btn-primary btn-sm" data-action="new-activity" data-planning="${p.id}">${ic('plus')} Nova atividade</button>
         ${menu([
-          { label: 'Gerenciar link do planejamento', icon: 'link', data: { action: 'share', kind: 'planning', id: p.id, name: `${p.client_name} · ${p.name}` } },
-          { label: 'Link do cliente', icon: 'link', data: { action: 'share', kind: 'client', id: p.client_id, name: p.client_name } },
+          { label: 'Visualizar página de aprovação', icon: 'ext', data: { action: 'open-public', prefix: 'ap', token: p.approval_token, enabled: p.approval_enabled } },
+          { label: 'Visualizar página do videomaker', icon: 'ext', data: { action: 'open-public', prefix: 'p', token: p.share_token, enabled: p.share_enabled } },
+          { label: 'Gerenciar link de aprovação', icon: 'link', data: { action: 'share', kind: 'approval_planning', id: p.id, name: `${p.client_name} · ${p.name}` } },
+          { label: 'Gerenciar link do videomaker', icon: 'link', data: { action: 'share', kind: 'planning', id: p.id, name: `${p.client_name} · ${p.name}` } },
           '-',
           { label: 'Editar planejamento', icon: 'edit', data: { action: 'edit-planning', id: p.id } },
           { label: p.archived ? 'Restaurar (desarquivar)' : 'Arquivar', icon: 'archive', data: { action: 'archive-planning', id: p.id, archived: p.archived ? '0' : '1' } },
           { label: 'Excluir planejamento', icon: 'trash', danger: true, data: { action: 'delete-planning', id: p.id, name: p.name, back: p.client_id } },
         ])}
       </div>
-    </section>
-
-    <div class="plan-summary">${statusSummary(p)}</div>
-
-    <div class="section-head">
-      <h2>Roteiros <span class="count">${p.scripts.length}</span></h2>
-      <a class="btn btn-primary ml-auto" href="#/roteiro/novo/${p.id}">${ic('plus')} Novo roteiro</a>
     </div>
-    ${p.scripts.length ? `
-      <div class="filters">
-        <div class="search">${ic('search')}<input id="sq" type="search" placeholder="Pesquisar roteiro…" value="${esc(st.q)}"></div>
-        ${statusChips(st.status, 'plan-status', [['proximo', 'Prazo próximo'], ['atrasado', 'Prazo vencido']])}
-      </div>
-      ${list.length ? scriptRows(list, { showContext: false }) : empty('Nenhum roteiro com esses filtros', 'Ajuste a busca ou o status.')}`
-    : empty('Nenhum roteiro neste planejamento', 'Adicione o primeiro roteiro de vídeo para começar.', `<a class="btn btn-primary" href="#/roteiro/novo/${p.id}">${ic('plus')} Adicionar roteiro</a>`)}`;
-  const sq = $('#sq');
-  if (sq) sq.addEventListener('input', debounce(() => { st.q = sq.value; viewPlanning(id).then(() => { const n = $('#sq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 150));
+    <div class="board-tools">
+      <div class="seg"><button class="${st.mode === 'quadro' ? 'on' : ''}" data-action="board-mode" data-v="quadro">${ic('board')} Quadro</button><button class="${st.mode === 'lista' ? 'on' : ''}" data-action="board-mode" data-v="lista">${ic('list')} Lista</button></div>
+      ${kindChips(st.kind, 'board-kind')}
+      <div class="search">${ic('search')}<input id="bq" type="search" placeholder="Pesquisar atividade…" value="${esc(st.q)}"></div>
+    </div>
+    ${!p.scripts.length ? empty('Nenhuma atividade neste planejamento', 'Crie roteiros de vídeo ou criativos estáticos. Cada um percorre o quadro até ser concluído.', `<button class="btn btn-primary" data-action="new-activity" data-planning="${p.id}">${ic('plus')} Nova atividade</button>`, 'board')
+    : st.mode === 'lista' ? (list.length ? activityRows(list, { showContext: false }) : empty('Nenhuma atividade com esses filtros', 'Ajuste a busca ou o tipo.', '', 'search'))
+    : `<div class="board" id="board">${COLUMNS.map((c) => `
+      <section class="bcol" data-col="${c.id}">
+        <header><b>${esc(c.title)}</b><span class="bcount">${byCol[c.id].length}</span></header>
+        <p class="bhint">${esc(c.hint)}</p>
+        <div class="bcol-list">${byCol[c.id].map(boardCard).join('') || '<div class="bdrop">Arraste uma atividade para cá</div>'}</div>
+        ${c.id === 'conteudo' ? `<button class="badd" data-action="new-activity" data-planning="${p.id}">${ic('plus')} Adicionar atividade</button>` : ''}
+      </section>`).join('')}</div>
+      <p class="muted small board-tip">Dica: arraste os cards entre as colunas para mudar a etapa. No celular, abra a atividade para mudar a etapa.</p>`}`;
+
+  const bq = $('#bq');
+  bq.addEventListener('input', debounce(() => { st.q = bq.value; viewBoard(id).then(() => { const n = $('#bq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 150));
+
+  // Arrastar e soltar entre colunas
+  const board = $('#board');
+  if (!board) return;
+  let dragging = null;
+  board.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('.bcard');
+    if (!card) return;
+    dragging = p.scripts.find((s) => s.id === card.dataset.id);
+    card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.dataset.id);
+    $$('.bcol', board).forEach((col) => {
+      const t = transitionFor(dragging, col.dataset.col);
+      col.classList.toggle('drop-ok', !!t && !t.error);
+      col.classList.toggle('drop-no', !!t && !!t.error);
+    });
+  });
+  board.addEventListener('dragend', () => { $$('.dragging, .drop-ok, .drop-no, .drop-over', board).forEach((el) => el.classList.remove('dragging', 'drop-ok', 'drop-no', 'drop-over')); dragging = null; });
+  board.addEventListener('dragover', (e) => {
+    const col = e.target.closest('.bcol');
+    if (!col || !dragging) return;
+    e.preventDefault();
+    $$('.drop-over', board).forEach((x) => { if (x !== col) x.classList.remove('drop-over'); });
+    col.classList.add('drop-over');
+  });
+  board.addEventListener('drop', async (e) => {
+    const col = e.target.closest('.bcol');
+    if (!col || !dragging) return;
+    e.preventDefault();
+    const s = dragging;
+    const t = transitionFor(s, col.dataset.col);
+    try { if (await runTransition(s, t)) refreshQuiet(); } catch (err) { toast(err.message, 'err'); }
+  });
 }
 
-/* ── Formulário de roteiro ── */
+/* ── Nova atividade: escolha do tipo ── */
+function chooseKind(planningId) {
+  openModal({
+    title: 'Nova atividade', size: 'modal-md',
+    body: `<div class="kind-pick">
+      <button class="kp" data-kind="video"><span class="kp-ico k-video">${ic('video')}</span><b>Roteiro de vídeo</b><small>Roteiro para gravação. A aprovação do cliente é opcional; depois segue para o videomaker.</small></button>
+      <button class="kp" data-kind="estatico"><span class="kp-ico k-estatico">${ic('image')}</span><b>Criativo estático</b><small>Post, carrossel ou stories. O cliente aprova o texto, você sobe as artes e ele aprova a arte final.</small></button>
+    </div>`,
+    onMount: (m) => $$('.kp', m.el).forEach((b) => b.addEventListener('click', () => { m.close(); location.hash = `#/atividade/nova/${planningId}/${b.dataset.kind}`; })),
+  });
+}
 
-let formGuard = null; // função que retorna true se houver alterações não salvas
+/* ── Atividade (criar / editar) ── */
+let formGuard = null; // retorna true se houver alterações não salvas
+let activeSave = null; // Ctrl+S na página da atividade
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && activeSave && /^#\/atividade\//.test(location.hash)) { e.preventDefault(); activeSave(); }
+});
 
-async function viewScriptForm(scriptId, planningId) {
+function stepper(s) {
+  const steps = s.kind === 'estatico'
+    ? [['conteudo', 'Conteúdo'], ['cliente', 'Aprovação do texto'], ['producao', 'Artes'], ['arte', 'Aprovação da arte'], ['concluido', 'Concluído']]
+    : s.needs_approval
+      ? [['conteudo', 'Roteiro'], ['cliente', 'Aprovação do cliente'], ['producao', 'Produção'], ['concluido', 'Concluído']]
+      : [['conteudo', 'Roteiro'], ['producao', 'Produção'], ['concluido', 'Concluído']];
+  const cur = STAGE[s.stage].col;
+  const idx = steps.findIndex(([k]) => k === cur);
+  return `<ol class="stepper">${steps.map(([k, l], i) => `<li class="${i < idx ? 'done' : i === idx ? 'cur' : ''} ${i === idx && (s.stage === 'ajustes' || s.stage === 'ajustes_arte') ? 'warn' : ''}"><i>${i < idx ? '✓' : i + 1}</i><span>${esc(l)}</span></li>`).join('')}</ol>`;
+}
+
+function stagePanel(s) {
+  const L = [];
+  const lastAdj = [...(s.approvals || [])].reverse().find((a) => a.decision === 'ajustes');
+  const btn = (action, label, cls = 'btn-primary', icon = '') => `<button type="button" class="btn ${cls} btn-block" data-action="stage" data-stage-action="${action}">${icon ? ic(icon) : ''}${esc(label)}</button>`;
+  let info = '';
+  switch (s.stage) {
+    case 'rascunho':
+      if (s.kind === 'estatico' || s.needs_approval) {
+        info = 'Quando o conteúdo estiver pronto, envie para o cliente aprovar.';
+        L.push(btn('enviar_aprovacao', 'Enviar para aprovação do cliente', 'btn-primary', 'send'));
+      }
+      if (s.kind === 'video') {
+        if (!s.needs_approval) info = 'Este vídeo não precisa de aprovação do cliente.';
+        L.push(btn('liberar_producao', 'Liberar para produção', s.needs_approval ? 'btn-ghost' : 'btn-primary', 'play'));
+      }
+      break;
+    case 'ajustes':
+      info = 'O cliente pediu ajustes. Edite o conteúdo, salve e envie de novo.';
+      L.push(btn('enviar_aprovacao', 'Reenviar para aprovação', 'btn-primary', 'send'));
+      L.push(btn('aprovar_manual', 'Marcar como aprovado', 'btn-ghost', 'check'));
+      break;
+    case 'aprovacao':
+      info = 'Aguardando a resposta do cliente pelo link de aprovação.';
+      L.push(btn('aprovar_manual', 'Cliente aprovou por outro canal', 'btn-ghost', 'check'));
+      L.push(btn('cancelar_envio', 'Cancelar envio e editar', 'btn-link'));
+      break;
+    case 'producao':
+      if (s.kind === 'estatico') {
+        info = s.creatives.length ? 'Confira as artes e envie para o cliente aprovar a versão final.' : 'Conteúdo aprovado! Agora suba as artes logo abaixo.';
+        L.push(btn('enviar_arte', 'Enviar artes para aprovação', 'btn-primary', 'send'));
+      } else {
+        info = 'Roteiro liberado. Compartilhe o link com o videomaker e acompanhe o status.';
+        L.push(btn('concluir', 'Marcar como concluído', 'btn-primary', 'check'));
+      }
+      L.push(btn('voltar_conteudo', 'Voltar para conteúdo', 'btn-link'));
+      break;
+    case 'ajustes_arte':
+      info = 'O cliente pediu ajustes na arte. Troque as artes abaixo e envie de novo.';
+      L.push(btn('enviar_arte', 'Reenviar artes para aprovação', 'btn-primary', 'send'));
+      L.push(btn('aprovar_manual', 'Marcar arte como aprovada', 'btn-ghost', 'check'));
+      break;
+    case 'aprovacao_arte':
+      info = 'Artes enviadas. Aguardando a aprovação final do cliente.';
+      L.push(btn('aprovar_manual', 'Cliente aprovou por outro canal', 'btn-ghost', 'check'));
+      L.push(btn('cancelar_arte', 'Cancelar envio e trocar artes', 'btn-link'));
+      break;
+    case 'concluido':
+      info = s.kind === 'estatico' ? 'Arte aprovada pelo cliente. Pronto para publicar!' : 'Vídeo finalizado.';
+      L.push(btn('reabrir', 'Reabrir atividade', 'btn-ghost'));
+      break;
+  }
+  const approvalLink = s.needs_approval && s.stage !== 'rascunho' ? `
+    <div class="linkbox"><span>${ic('check')} Link de aprovação desta atividade</span>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="copy" data-prefix="ai" data-token="${s.approval_token}" data-enabled="${s.approval_enabled}" data-kind="approval_script" data-id="${s.id}" data-name="${esc(s.name)}">${ic('copy')} Copiar</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="ai" data-token="${s.approval_token}" data-enabled="${s.approval_enabled}">${ic('ext')} Ver</button>
+        <button type="button" class="btn btn-link btn-sm" data-action="share" data-kind="approval_script" data-id="${s.id}" data-name="${esc(s.name)}">Gerenciar</button>
+      </div><small>Para enviar várias de uma vez, use o link de aprovação do planejamento.</small></div>` : '';
+  const proLink = s.kind === 'video' ? `
+    <div class="linkbox"><span>${ic('video')} Link do videomaker</span>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="copy" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">${ic('copy')} Copiar</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}">${ic('ext')} Ver</button>
+        <button type="button" class="btn btn-link btn-sm" data-action="share" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">Gerenciar</button>
+      </div>${!['producao', 'concluido'].includes(s.stage) ? '<small class="c-orange">Ainda não liberado: o videomaker verá um aviso de que o roteiro está em aprovação.</small>' : ''}</div>` : '';
+  return `<div class="spanel">
+    <div class="spanel-stage"><span class="sbadge t-${STAGE[s.stage].tone}">${esc(STAGE[s.stage].label)}</span>
+      ${s.kind === 'video' && ['producao', 'concluido'].includes(s.stage) ? `<div class="prod">Status da produção ${statusSelect(s)}</div>` : ''}</div>
+    ${lastAdj && (s.stage === 'ajustes' || s.stage === 'ajustes_arte') ? `<div class="adj-box"><b>${esc(lastAdj.author || 'Cliente')} pediu:</b><p>${esc(lastAdj.comment || '')}</p></div>` : ''}
+    ${info ? `<p class="spanel-info">${esc(info)}</p>` : ''}
+    <div class="spanel-actions">${L.join('')}</div>
+    ${approvalLink}${proLink}
+  </div>`;
+}
+
+function historyPanel(s) {
+  if (!s.approvals || !s.approvals.length) return '';
+  const when = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const txt = (a) => {
+    const ph = a.phase === 'arte' ? 'a arte' : 'o conteúdo';
+    if (a.decision === 'enviado') return `Enviado ${ph} para aprovação`;
+    if (a.decision === 'aprovado') return `${a.author || 'Cliente'} aprovou ${ph}${a.source === 'equipe' ? ' (registrado pela equipe)' : ''}`;
+    return `${a.author || 'Cliente'} pediu ajustes n${a.phase === 'arte' ? 'a arte' : 'o conteúdo'}`;
+  };
+  return `<section class="side-card"><h3>${ic('chat')} Histórico de aprovação</h3><ol class="timeline">${[...s.approvals].reverse().map((a) => `
+    <li class="tl-${a.decision}"><b>${esc(txt(a))}</b><time>${esc(when(a.created_at))}</time>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}</li>`).join('')}</ol></section>`;
+}
+
+function artsPanel(s) {
+  if (s.kind !== 'estatico') return '';
+  const canUpload = ['producao', 'ajustes_arte'].includes(s.stage);
+  const locked = ['rascunho', 'ajustes', 'aprovacao'].includes(s.stage);
+  return `<section class="arts" id="arts">
+    <div class="arts-head"><h3>${ic('image')} Artes ${s.creatives.length ? `<span class="count">${s.creatives.length}</span>` : ''}</h3>
+      ${canUpload ? `<label class="btn btn-primary btn-sm">${ic('upload')} Enviar artes<input type="file" id="art-input" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4" multiple hidden></label>` : ''}</div>
+    ${locked ? `<div class="arts-locked">${ic('lock')}<div><b>Upload liberado após a aprovação do conteúdo</b><small>Envie o texto para o cliente. Quando ele aprovar, o upload das artes é liberado aqui mesmo, nesta atividade.</small></div></div>` : ''}
+    ${canUpload ? `<div class="dropzone" id="dropzone">${ic('upload')}<b>Arraste as artes para cá</b><small>PNG, JPG, WebP, GIF, PDF ou MP4 · até 40 MB cada · para carrossel, envie na ordem dos slides</small><div id="up-progress" class="up-progress"></div></div>` : ''}
+    ${s.creatives.length ? `<div class="art-grid">${s.creatives.map((c, i) => `
+      <figure class="art">
+        <a href="/api/creatives/${c.id}/file" target="_blank" rel="noopener" class="art-media">${c.mime.startsWith('image/') ? `<img src="/api/creatives/${c.id}/file" alt="" loading="lazy">` : c.mime === 'video/mp4' ? `<video src="/api/creatives/${c.id}/file" muted preload="metadata"></video>` : `<span class="art-file">${ic('file')}PDF</span>`}</a>
+        <figcaption><span class="art-n">${i + 1}</span><span class="art-name" title="${esc(c.original_name || '')}">${esc(c.original_name || 'arte')}</span>
+          ${canUpload ? `<span class="art-tools">
+            <button type="button" class="icon-btn" data-action="art-move" data-id="${c.id}" data-dir="-1" title="Mover para antes" ${i === 0 ? 'disabled' : ''}>‹</button>
+            <button type="button" class="icon-btn" data-action="art-move" data-id="${c.id}" data-dir="1" title="Mover para depois" ${i === s.creatives.length - 1 ? 'disabled' : ''}>›</button>
+            <button type="button" class="icon-btn danger" data-action="art-delete" data-id="${c.id}" title="Remover">${ic('trash')}</button></span>` : ''}
+        </figcaption>
+      </figure>`).join('')}</div>` : !locked && !canUpload ? '<p class="muted small">Nenhuma arte enviada.</p>' : ''}
+  </section>`;
+}
+
+async function viewActivity(scriptId, planningId, newKind) {
   const s = scriptId ? await api('GET', `/api/scripts/${scriptId}`) : null;
   const p = await api('GET', `/api/plannings/${s ? s.planning_id : planningId}`);
   const isNew = !s;
-  const data = s || { name: '', body_html: '', instructions_html: '', reference_url: '', publish_date: p.start_date && p.start_date >= todayISO() ? p.start_date : '', deadline_date: '', status: 'aguardando' };
-  const draftKey = `atama-draft:${s ? s.id : 'new:' + p.id}`;
+  const kind = s ? s.kind : (newKind === 'estatico' ? 'estatico' : 'video');
+  const data = s || { kind, name: '', format: kind === 'estatico' ? 'feed' : 'reels', body_html: '', caption_html: '', instructions_html: '', reference_url: '', publish_date: p.start_date && p.start_date >= todayISO() ? p.start_date : '', deadline_date: '', needs_approval: kind === 'estatico' ? 1 : 0, stage: 'rascunho', creatives: [], approvals: [] };
+  const draftKey = `atama-draft:${s ? s.id : 'new:' + p.id + ':' + kind}`;
+  const isStatic = kind === 'estatico';
 
   app.innerHTML = `
-    <nav class="crumbs"><a href="#/planejamentos">Planejamentos</a><span>/</span><a href="#/planejamentos/${p.id}">${esc(p.client_name)} · ${esc(p.name)}</a><span>/</span><b>${isNew ? 'Novo roteiro' : 'Editar roteiro'}</b></nav>
-    <form id="sf" class="script-form" novalidate>
-      <header class="sf-head">
-        <div class="ph-id">
-          ${avatar(p.client_logo, p.client_name, p.client_color, 'lg')}
-          <div><b class="sf-title">[${esc(p.client_name)}] ${esc(p.name)}</b>
-          <span class="date-chip">${ic('cal')}${esc(period(p.start_date, p.end_date))}</span></div>
-        </div>
-        <div class="sf-head-right">
-          <span class="sf-mode">${isNew ? 'Novo roteiro' : 'Editar roteiro'}</span>
-          <label class="status-sel big st-${data.status}"><i></i>
-            <select name="status" aria-label="Status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === data.status ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
-          </label>
-        </div>
+    <nav class="crumbs"><a href="#/planejamentos/${p.id}">${ic('back')} ${esc(p.client_name)} · ${esc(p.name)}</a></nav>
+    <form id="sf" class="activity" novalidate>
+      <header class="act-head">
+        <div class="act-title">${kindChip(data)}<h1>${isNew ? (isStatic ? 'Novo criativo estático' : 'Novo roteiro de vídeo') : esc(data.name)}</h1></div>
+        ${isNew ? '' : stepper(data)}
       </header>
       <div id="draft-banner"></div>
-      <div class="sf-body">
-        <div class="sf-left">
-          <label class="field"><span>Nome do roteiro *</span><input name="name" maxlength="200" required value="${esc(data.name)}" placeholder="Ex.: Apresentação de produto, Vídeo institucional…"></label>
-          <div class="field"><span>Tipo de roteiro</span><div class="type-card">${ic('video')}<div><b>Roteiro de vídeo</b><small>Instruções para gravação de vídeo</small></div></div></div>
-          <label class="field"><span>Link de referência</span>
-            <div class="input-ic">${ic('link')}<input name="reference_url" inputmode="url" value="${esc(data.reference_url || '')}" placeholder="https://www.instagram.com/p/…">
-            <a class="icon-btn" id="ref-open" target="_blank" rel="noopener noreferrer" title="Abrir referência em nova aba" ${data.reference_url ? `href="${esc(data.reference_url)}"` : 'hidden'}>${ic('ext')}</a></div>
-            <small class="hint">Pinterest, Instagram, TikTok, YouTube… cole o link completo.</small>
-          </label>
-          <div class="two">
-            <div class="field"><span>Data de publicação</span>${dateField({ name: 'publish_date', value: data.publish_date, label: 'Data de publicação' })}</div>
-            <div class="field"><span>Data limite de envio</span>${dateField({ name: 'deadline_date', value: data.deadline_date, label: 'Data limite de envio' })}</div>
-          </div>
-          <p class="hint" id="dl-hint"></p>
-          ${s ? `<div class="sf-share">
-            <b>Compartilhar com o profissional</b>
-            <small>Página somente leitura, sem login, ideal para enviar pelo WhatsApp.</small>
-            <div class="btn-row">
-              <button type="button" class="btn btn-ghost btn-sm" data-action="copy" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">${ic('copy')} Copiar link de visualização</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}">${ic('ext')} Abrir</button>
-              <button type="button" class="btn btn-link btn-sm" data-action="share" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">Gerenciar link</button>
+      <div class="act-body">
+        <div class="act-main">
+          ${s && isStatic && !['rascunho', 'ajustes', 'aprovacao'].includes(s.stage) ? artsPanel(s) : ''}
+          <div class="card-block">
+            <label class="field"><span>Nome da atividade *</span><input name="name" maxlength="200" required value="${esc(data.name)}" placeholder="${isStatic ? 'Ex.: Post — Promoção de verão' : 'Ex.: Apresentação de produto, Vídeo institucional…'}"></label>
+            <div class="grid3">
+              <label class="field"><span>Formato</span><select name="format">${FORMATS[kind].map((f) => `<option value="${f}" ${f === data.format ? 'selected' : ''}>${FORMAT_LABEL[f]}</option>`).join('')}</select></label>
+              <div class="field"><span>Data de publicação</span>${dateField({ name: 'publish_date', value: data.publish_date, label: 'Data de publicação' })}</div>
+              <div class="field"><span>${isStatic ? 'Prazo da arte' : 'Envio do material até'}</span>${dateField({ name: 'deadline_date', value: data.deadline_date, label: isStatic ? 'Prazo da arte' : 'Data limite de envio' })}</div>
             </div>
-          </div>` : '<p class="hint">O link de visualização é gerado automaticamente ao salvar o roteiro.</p>'}
+            <p class="hint" id="dl-hint"></p>
+            ${!isStatic ? `<label class="toggle-row"><span class="switch"><input type="checkbox" name="needs_approval" ${data.needs_approval ? 'checked' : ''} ${!isNew && !['rascunho', 'producao'].includes(data.stage) ? 'disabled' : ''}><span></span></span>
+              <span><b>Precisa da aprovação do cliente</b><small>O roteiro só vai para o videomaker depois que o cliente aprovar.</small></span></label>` : ''}
+            <label class="field"><span>Link de referência</span>
+              <div class="input-ic">${ic('link')}<input name="reference_url" inputmode="url" value="${esc(data.reference_url || '')}" placeholder="https://www.instagram.com/p/…">
+              <a class="icon-btn" id="ref-open" target="_blank" rel="noopener noreferrer" title="Abrir referência em nova aba" ${data.reference_url ? `href="${esc(data.reference_url)}"` : 'hidden'}>${ic('ext')}</a></div>
+              <small class="hint">Pinterest, Instagram, TikTok, YouTube… cole o link completo.</small></label>
+          </div>
+          ${isStatic ? `<div class="card-block"><div class="field"><span>Legenda do post</span><div id="ed-caption"></div><small class="hint">Texto que vai na publicação. O cliente aprova esta legenda na primeira etapa.</small></div></div>` : ''}
+          <div class="card-block"><div class="field"><span>${isStatic ? 'Briefing da arte' : 'Roteiro'}</span><div id="ed-body"></div>
+            <small class="hint">${isStatic ? 'Descreva o que a arte deve mostrar: textos da imagem, fotos, elementos. O cliente também vê este briefing.' : 'Use <b>+ Cena</b> para separar as cenas e <b>Fala</b> para destacar o que deve ser dito.'}</small></div></div>
+          <div class="card-block"><div class="field"><span>Instruções internas</span><div id="ed-instr"></div><small class="hint">${isStatic ? 'Visível somente para a equipe.' : 'Aparece para o videomaker, nunca para o cliente.'}</small></div></div>
+          ${s && isStatic && ['rascunho', 'ajustes', 'aprovacao'].includes(s.stage) ? artsPanel(s) : ''}
         </div>
-        <div class="sf-right">
-          <div class="field"><span>Roteiro</span><div id="ed-body"></div>
-            <small class="hint">Use <b>+ Cena</b> para separar as cenas e <b>Fala</b> para destacar o que deve ser dito.</small></div>
-        </div>
-        <div class="sf-full">
-          <div class="field"><span>Instruções adicionais</span><div id="ed-instr"></div></div>
-        </div>
+        <aside class="act-side">
+          ${s ? stagePanel(s) : `<div class="spanel"><p class="spanel-info">${isStatic ? 'Depois de salvar, envie o conteúdo para o cliente aprovar. Com a aprovação, o upload das artes é liberado aqui mesmo.' : 'Sem a opção “Precisa da aprovação do cliente”, o roteiro vai direto para produção ao salvar. Com ela, você envia para o cliente aprovar antes.'}</p></div>`}
+          ${s ? historyPanel(s) : ''}
+        </aside>
       </div>
       <p class="form-error" hidden></p>
-      <footer class="sf-foot">
-        ${s ? `<button type="button" class="btn btn-link danger" data-action="delete-script" data-id="${s.id}" data-name="${esc(s.name)}" data-back="${p.id}">${ic('trash')} Excluir</button>
-               <button type="button" class="btn btn-ghost" data-action="duplicate-script" data-id="${s.id}" data-open="1">${ic('dup')} Duplicar</button>` : ''}
+      <footer class="act-foot">
+        ${s ? `<button type="button" class="btn btn-link danger" data-action="delete-script" data-id="${s.id}" data-name="${esc(s.name)}" data-back="${p.id}">${ic('trash')}<span class="hide-sm">Excluir</span></button>
+               <button type="button" class="btn btn-ghost" data-action="duplicate-script" data-id="${s.id}" data-open="1">${ic('dup')}<span class="hide-sm">Duplicar</span></button>` : ''}
         <span class="ml-auto save-state muted small" id="save-state"></span>
-        <a class="btn btn-ghost" href="#/planejamentos/${p.id}">Cancelar</a>
-        ${isNew ? '<button type="button" class="btn btn-ghost" id="save-new">Salvar e adicionar outro</button>' : ''}
-        <button type="submit" class="btn btn-primary">${isNew ? 'Adicionar roteiro' : 'Salvar alterações'} →</button>
+        <a class="btn btn-ghost" href="#/planejamentos/${p.id}">${isNew ? 'Cancelar' : 'Voltar'}</a>
+        <button type="submit" class="btn btn-primary">${isNew ? 'Criar atividade' : 'Salvar alterações'}</button>
       </footer>
     </form>`;
 
   const f = $('#sf');
-  const edBody = createEditor($('#ed-body'), { html: data.body_html, placeholder: 'Escreva o roteiro completo aqui. Ex.: Cena 1 — abertura no balcão da loja…', minHeight: 380, scenes: true });
-  const edInstr = createEditor($('#ed-instr'), { html: data.instructions_html, placeholder: 'Orientações complementares: usar takes já gravados, seguir identidade visual, trilha sonora…', minHeight: 140 });
+  const edCaption = isStatic ? createEditor($('#ed-caption'), { html: data.caption_html, placeholder: 'Escreva a legenda do post…', minHeight: 120 }) : null;
+  const edBody = createEditor($('#ed-body'), { html: data.body_html, placeholder: isStatic ? 'Ex.: Foto do produto em destaque, título "Até 30% OFF", selo da marca…' : 'Escreva o roteiro completo aqui. Ex.: Cena 1 — abertura no balcão da loja…', minHeight: isStatic ? 180 : 340, scenes: !isStatic });
+  const edInstr = createEditor($('#ed-instr'), { html: data.instructions_html, placeholder: isStatic ? 'Observações para a equipe de criação…' : 'Usar takes já gravados, seguir identidade visual, trilha sonora…', minHeight: 110 });
 
   const collect = () => ({
-    name: f.name.value, status: f.status.value, reference_url: f.reference_url.value,
+    name: f.name.value, format: f.format.value, reference_url: f.reference_url.value,
     publish_date: f.publish_date.value, deadline_date: f.deadline_date.value,
+    needs_approval: isStatic ? true : !!(f.needs_approval && f.needs_approval.checked),
+    caption_html: edCaption ? edCaption.getHTML() : '',
     body_html: edBody.getHTML(), instructions_html: edInstr.getHTML(),
   });
   const initial = JSON.stringify(collect());
@@ -1022,14 +1285,13 @@ async function viewScriptForm(scriptId, planningId) {
   const stateEl = $('#save-state');
   const saveDraft = debounce(() => {
     if (!f.isConnected) return;
-    if (dirty()) { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), data: collect() })); stateEl.textContent = 'Alterações não salvas · rascunho guardado neste navegador'; }
+    if (dirty()) { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), data: collect() })); stateEl.textContent = 'Alterações não salvas'; }
     else { localStorage.removeItem(draftKey); stateEl.textContent = ''; }
   }, 600);
   f.addEventListener('input', saveDraft);
   f.addEventListener('change', saveDraft);
-  edBody.onChange(saveDraft); edInstr.onChange(saveDraft);
+  [edCaption, edBody, edInstr].filter(Boolean).forEach((ed) => ed.onChange(saveDraft));
 
-  // Rascunho local (proteção contra perda de dados)
   try {
     const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
     if (d && JSON.stringify(d.data) !== initial) {
@@ -1037,11 +1299,13 @@ async function viewScriptForm(scriptId, planningId) {
       $('#draft-banner').innerHTML = `<div class="draft">${ic('alert')}<span>Há um rascunho não salvo de <b>${when}</b>.</span><button type="button" class="btn btn-sm btn-primary" id="dr-yes">Restaurar</button><button type="button" class="btn btn-sm btn-link" id="dr-no">Descartar</button></div>`;
       $('#dr-yes').onclick = () => {
         const dd = d.data;
-        f.name.value = dd.name; f.status.value = dd.status; f.reference_url.value = dd.reference_url || '';
+        f.name.value = dd.name; f.format.value = dd.format || f.format.value; f.reference_url.value = dd.reference_url || '';
         setDateValue(f.publish_date, dd.publish_date || ''); setDateValue(f.deadline_date, dd.deadline_date || '');
+        if (f.needs_approval) f.needs_approval.checked = !!dd.needs_approval;
+        if (edCaption) $('#ed-caption .ed-area').innerHTML = dd.caption_html || '';
         $('#ed-body .ed-area').innerHTML = dd.body_html || ''; $('#ed-instr .ed-area').innerHTML = dd.instructions_html || '';
         $$('.ed-area', f).forEach((a) => a.dispatchEvent(new Event('input')));
-        f.status.dispatchEvent(new Event('change')); f.reference_url.dispatchEvent(new Event('input'));
+        f.reference_url.dispatchEvent(new Event('input'));
         $('#draft-banner').innerHTML = '';
         toast('Rascunho restaurado. Lembre-se de salvar.');
       };
@@ -1049,8 +1313,6 @@ async function viewScriptForm(scriptId, planningId) {
     }
   } catch { /* noop */ }
 
-  const stSel = $('.status-sel', f);
-  f.status.addEventListener('change', () => { stSel.className = `status-sel big st-${f.status.value}`; updateHint(); });
   const refOpen = $('#ref-open');
   f.reference_url.addEventListener('input', () => {
     const v = f.reference_url.value.trim();
@@ -1058,11 +1320,10 @@ async function viewScriptForm(scriptId, planningId) {
     if (v) refOpen.href = /^https?:\/\//i.test(v) ? v : 'https://' + v;
   });
   const updateHint = () => {
-    const dl = deadlineState({ deadline_date: f.deadline_date.value, status: f.status.value });
-    const h = $('#dl-hint');
+    const dl = deadlineState({ deadline_date: f.deadline_date.value, status: data.stage === 'concluido' ? 'finalizado' : 'aguardando' });
     let msg = dl ? `<span class="dl dl-${dl.cls}">${esc(dl.label)}</span>` : '';
-    if (f.deadline_date.value && f.publish_date.value && f.deadline_date.value > f.publish_date.value) msg += ' <span class="dl dl-soon">Atenção: o envio está depois da publicação.</span>';
-    h.innerHTML = msg;
+    if (f.deadline_date.value && f.publish_date.value && f.deadline_date.value > f.publish_date.value) msg += ' <span class="dl dl-soon">Atenção: o prazo está depois da publicação.</span>';
+    $('#dl-hint').innerHTML = msg;
   };
   f.publish_date.addEventListener('change', updateHint);
   f.deadline_date.addEventListener('change', updateHint);
@@ -1071,25 +1332,104 @@ async function viewScriptForm(scriptId, planningId) {
   const save = async (after) => {
     const err = $('.form-error', f);
     err.hidden = true;
-    if (!f.name.value.trim()) { err.textContent = 'Preencha o nome do roteiro.'; err.hidden = false; f.name.focus(); return; }
+    if (!f.name.value.trim()) { err.textContent = 'Preencha o nome da atividade.'; err.hidden = false; f.name.focus(); f.name.scrollIntoView({ block: 'center' }); return null; }
     const badDate = $$('.df-text', f).find((t) => t.value && !brToIso(t.value));
-    if (badDate) { err.textContent = `Data inválida em "${badDate.getAttribute('aria-label')}". Use o formato dd/mm/aaaa.`; err.hidden = false; badDate.closest('.datefield').classList.add('df-invalid'); badDate.focus(); return; }
+    if (badDate) { err.textContent = `Data inválida em "${badDate.getAttribute('aria-label')}". Use o formato dd/mm/aaaa.`; err.hidden = false; badDate.closest('.datefield').classList.add('df-invalid'); badDate.focus(); return null; }
     const body = collect();
     try {
       saving = true;
-      const saved = isNew ? await api('POST', '/api/scripts', { ...body, planning_id: p.id }) : await api('PUT', `/api/scripts/${s.id}`, body);
+      const saved = isNew ? await api('POST', '/api/scripts', { ...body, kind, planning_id: p.id }) : await api('PUT', `/api/scripts/${s.id}`, body);
       localStorage.removeItem(draftKey);
       formGuard = null;
-      if (after === 'stay') { toast('Alterações salvas.'); saving = false; return viewScriptForm(saved.id); }
-      if (after === 'new') { toast('Roteiro adicionado. Preencha o próximo.'); return viewScriptForm(null, p.id); }
-      toast(isNew ? 'Roteiro adicionado!' : 'Alterações salvas.');
-      location.hash = `#/planejamentos/${p.id}`;
-    } catch (e2) { saving = false; err.textContent = e2.message; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      if (after === 'silent') return saved;
+      toast(isNew ? 'Atividade criada!' : 'Alterações salvas.');
+      if (isNew) { location.hash = `#/atividade/${saved.id}`; return saved; }
+      saving = false;
+      await viewActivity(saved.id);
+      return saved;
+    } catch (e2) { saving = false; err.textContent = e2.message; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return null; }
   };
   f.addEventListener('submit', (e) => { e.preventDefault(); save(); });
-  const sn = $('#save-new'); if (sn) sn.addEventListener('click', () => save('new'));
-  f.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(isNew ? undefined : 'stay'); } });
+  activeSave = () => (f.isConnected && !$('.modal-backdrop') ? save() : null);
   if (isNew) f.name.focus();
+  if (!s) return;
+
+  // Ações de etapa: salvam as alterações antes de avançar
+  f.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-action="stage"]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const action = b.dataset.stageAction;
+    const confirms = {
+      aprovar_manual: 'Registrar que o cliente aprovou por outro canal (WhatsApp, e-mail, reunião)?',
+      voltar_conteudo: 'Voltar esta atividade para a fase de conteúdo? Ela precisará ser aprovada de novo.',
+      liberar_producao: s.needs_approval ? 'Liberar para produção sem a aprovação do cliente?' : null,
+    };
+    let note = null;
+    if (action === 'aprovar_manual') {
+      note = await askText({ title: 'Aprovação por outro canal', label: 'Observação (opcional)', placeholder: 'Ex.: aprovado pelo WhatsApp em 10/01', confirm: 'Registrar aprovação' });
+      if (note === null) return;
+    } else if (confirms[action] && !await confirmDialog({ title: 'Confirmar', message: esc(confirms[action]), confirm: 'Confirmar' })) return;
+    if (dirty()) { const ok = await save('silent'); if (!ok) return; }
+    try {
+      await api('POST', `/api/scripts/${s.id}/stage`, { action, note });
+      const msgs = { enviar_aprovacao: 'Enviado ao cliente! Copie o link de aprovação e mande para ele.', enviar_arte: 'Artes enviadas ao cliente!', aprovar_manual: 'Aprovação registrada.', liberar_producao: 'Liberado para produção.', concluir: 'Atividade concluída!', reabrir: 'Atividade reaberta.', cancelar_envio: 'Envio cancelado.', cancelar_arte: 'Envio da arte cancelado.', voltar_conteudo: 'Voltou para a fase de conteúdo.' };
+      toast(msgs[action] || 'Etapa atualizada.');
+      formGuard = null;
+      await viewActivity(s.id);
+    } catch (err) { toast(err.message, 'err'); }
+  });
+
+  // Upload das artes
+  const input = $('#art-input');
+  const dz = $('#dropzone');
+  const upload = async (files) => {
+    const list = [...files];
+    if (!list.length) return;
+    if (dirty()) { const ok = await save('silent'); if (!ok) return; }
+    const prog = $('#up-progress');
+    let done = 0;
+    for (const file of list) {
+      if (prog) prog.textContent = `Enviando ${done + 1} de ${list.length}: ${file.name}…`;
+      try {
+        const r = await fetch(`/api/scripts/${s.id}/creatives`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Atama-Upload': '1', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) { location.href = '/login'; return; }
+        if (!r.ok) throw new Error(`${file.name}: ${d.error || 'falha no envio'}`);
+        done++;
+      } catch (err) { toast(err.message, 'err'); }
+    }
+    if (done) toast(`${done} arte${done > 1 ? 's enviadas' : ' enviada'}.`);
+    formGuard = null;
+    await viewActivity(s.id);
+    const a = $('#arts'); if (a) a.scrollIntoView({ block: 'start' });
+  };
+  if (input) input.addEventListener('change', () => upload(input.files));
+  if (dz) {
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+    dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); upload(e.dataTransfer.files); });
+    dz.addEventListener('click', (e) => { if (!e.target.closest('label') && input) input.click(); });
+  }
+}
+
+/* ── Central de links ── */
+async function viewLinks() {
+  const [plannings, clients, global] = await Promise.all([api('GET', '/api/plannings'), api('GET', '/api/clients'), api('GET', '/api/share/global/all')]);
+  const row = (title, sub, prefix, token, enabled, kind, id, name) => `
+    <div class="lrow ${enabled ? '' : 'off'}"><div><b>${esc(title)}</b><small>${esc(sub)}</small></div>
+      <div class="btn-row">${enabled ? '' : '<span class="sbadge t-gray">Desativado</span>'}
+        <button class="btn btn-ghost btn-sm" data-action="copy" data-prefix="${prefix}" data-token="${token}" data-enabled="${enabled ? 1 : 0}" data-kind="${kind}" data-id="${id}" data-name="${esc(name)}">${ic('copy')} Copiar</button>
+        <button class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="${prefix}" data-token="${token}" data-enabled="${enabled ? 1 : 0}">${ic('ext')}</button>
+        <button class="btn btn-link btn-sm" data-action="share" data-kind="${kind}" data-id="${id}" data-name="${esc(name)}">Gerenciar</button></div></div>`;
+  app.innerHTML = `
+    <div class="page-head"><div><h1>Links</h1><p class="muted">Todos os links públicos, sem login. Desative ou gere um novo link quando precisar.</p></div></div>
+    <section class="panel"><h2>${ic('check')} Aprovação do cliente</h2><p class="muted small pad0">Mande para o cliente: ele vê o que foi enviado para aprovação no planejamento e aprova ou pede ajustes.</p>
+      ${plannings.length ? plannings.map((p) => row(`${p.client_name} · ${p.name}`, `${p.stage_aprovacao} aguardando o cliente`, 'ap', p.approval_token, p.approval_enabled, 'approval_planning', p.id, `${p.client_name} · ${p.name}`)).join('') : '<p class="muted small">Nenhum planejamento ativo.</p>'}</section>
+    <section class="panel"><h2>${ic('video')} Videomaker</h2><p class="muted small pad0">Mande para quem vai gravar: só aparecem roteiros de vídeo liberados para produção.</p>
+      ${row('Link geral', 'Todos os clientes e planejamentos ativos', 'g', global.token, global.enabled, 'global', 'all', 'Todos os roteiros')}
+      ${clients.map((c) => row(c.name, 'Todos os planejamentos ativos do cliente', 'c', c.share_token, c.share_enabled, 'client', c.id, c.name)).join('')}
+      ${plannings.map((p) => row(`${p.client_name} · ${p.name}`, 'Somente este planejamento', 'p', p.share_token, p.share_enabled, 'planning', p.id, `${p.client_name} · ${p.name}`)).join('')}</section>`;
 }
 
 /* ════════════════ Ações globais (delegação) ════════════════ */
@@ -1099,7 +1439,7 @@ const actions = {
   'edit-client': async (el) => clientForm(await api('GET', `/api/clients/${el.dataset.id}`)),
   'delete-client': async (el) => {
     const ok = await confirmDialog({ title: 'Excluir cliente?', danger: true, confirm: 'Excluir definitivamente',
-      message: `Tem certeza que deseja excluir <b>${esc(el.dataset.name)}</b>? Todos os planejamentos e roteiros deste cliente também serão excluídos e os links públicos deixarão de funcionar. Esta ação não pode ser desfeita.` });
+      message: `Tem certeza que deseja excluir <b>${esc(el.dataset.name)}</b>? Todos os planejamentos, atividades e artes deste cliente também serão excluídos e os links deixarão de funcionar. Esta ação não pode ser desfeita.` });
     if (!ok) return;
     await api('DELETE', `/api/clients/${el.dataset.id}`);
     toast('Cliente excluído.');
@@ -1114,27 +1454,33 @@ const actions = {
   },
   'delete-planning': async (el) => {
     const ok = await confirmDialog({ title: 'Excluir planejamento?', danger: true, confirm: 'Excluir definitivamente',
-      message: `Excluir o planejamento <b>${esc(el.dataset.name)}</b> e todos os seus roteiros? Os links públicos deixarão de funcionar. Se quiser apenas guardar como histórico, use <b>Arquivar</b>.` });
+      message: `Excluir o planejamento <b>${esc(el.dataset.name)}</b> com todas as atividades e artes? Os links deixarão de funcionar. Para só guardar como histórico, use <b>Arquivar</b>.` });
     if (!ok) return;
     await api('DELETE', `/api/plannings/${el.dataset.id}`);
     toast('Planejamento excluído.');
     if (el.dataset.back) location.hash = `#/clientes/${el.dataset.back}`; else render();
   },
+  'new-activity': (el) => chooseKind(el.dataset.planning),
   'delete-script': async (el) => {
-    const ok = await confirmDialog({ title: 'Excluir roteiro?', danger: true, confirm: 'Excluir roteiro',
-      message: `Excluir o roteiro <b>${esc(el.dataset.name)}</b>? O link de visualização deixará de funcionar.` });
+    const ok = await confirmDialog({ title: 'Excluir atividade?', danger: true, confirm: 'Excluir atividade',
+      message: `Excluir <b>${esc(el.dataset.name)}</b>? As artes enviadas também serão apagadas e os links deixarão de funcionar.` });
     if (!ok) return;
     await api('DELETE', `/api/scripts/${el.dataset.id}`);
-    toast('Roteiro excluído.');
+    toast('Atividade excluída.');
     formGuard = null;
     if (el.dataset.back) location.hash = `#/planejamentos/${el.dataset.back}`; else render();
   },
   'duplicate-script': async (el) => {
     if (el.dataset.open && formGuard && formGuard() && !await confirmDialog({ title: 'Alterações não salvas', message: 'A cópia será feita a partir da última versão salva. Deseja continuar e descartar as alterações atuais?', confirm: 'Duplicar mesmo assim' })) return;
     const copy = await api('POST', `/api/scripts/${el.dataset.id}/duplicate`, {});
-    toast('Roteiro duplicado. A cópia já está aberta para edição.');
+    toast('Atividade duplicada. A cópia começa na fase de conteúdo, sem as artes.');
     formGuard = null;
-    location.hash = `#/roteiro/${copy.id}`;
+    location.hash = `#/atividade/${copy.id}`;
+  },
+  'art-move': async (el) => { await api('POST', `/api/creatives/${el.dataset.id}/move`, { dir: Number(el.dataset.dir) }); formGuard = null; await render(); const a = $('#arts'); if (a) a.scrollIntoView({ block: 'start' }); },
+  'art-delete': async (el) => {
+    if (!await confirmDialog({ title: 'Remover arte?', danger: true, confirm: 'Remover', message: 'Remover esta arte da atividade?' })) return;
+    await api('DELETE', `/api/creatives/${el.dataset.id}`); toast('Arte removida.'); formGuard = null; await render(); const a = $('#arts'); if (a) a.scrollIntoView({ block: 'start' });
   },
   share: (el) => openShare(el.dataset.kind, el.dataset.id, el.dataset.name),
   copy: (el) => quickCopy(el.dataset.prefix, el.dataset.token, el.dataset.enabled, el.dataset.kind, el.dataset.id, el.dataset.name),
@@ -1144,23 +1490,28 @@ const actions = {
   },
   goto: (el) => { location.hash = el.dataset.href; },
   logout: async () => { await api('POST', '/api/logout'); location.href = '/login'; },
-  tab: (el) => { ui.plannings.tab = el.dataset.v; ui.plannings.status = ''; ui.plannings.prazo = ''; render(); },
+  tab: (el) => { ui.plannings.tab = el.dataset.v; render(); },
   archived: (el) => { ui.plannings.archived = el.dataset.v; render(); },
-  pstatus: (el) => {
+  'p-kind': (el) => { ui.plannings.kind = el.dataset.v; render(); },
+  'p-stage': (el) => {
     const v = el.dataset.v;
-    if (v === 'atrasado' || v === 'proximo') { ui.plannings.prazo = v; ui.plannings.status = ''; } else { ui.plannings.status = v; ui.plannings.prazo = ''; }
+    if (v === 'atrasado' || v === 'proximo') Object.assign(ui.plannings, { prazo: v, stage: '' }); else Object.assign(ui.plannings, { stage: v, prazo: '' });
     render();
   },
-  prazo: (el) => { Object.assign(ui.plannings, { tab: 'roteiros', prazo: el.dataset.v, status: '', archived: '0' }); render(); },
-  'clear-filters': () => { Object.assign(ui.plannings, { client: '', from: '', to: '', status: '', q: '', prazo: '' }); render(); },
-  'plan-status': (el) => { ui.planning.status = el.dataset.v; render(); },
-  'client-status': (el) => { ui.client.status = el.dataset.v; render(); },
+  'dash-filter': (el) => {
+    Object.assign(ui.plannings, { tab: 'atividades', stage: el.dataset.stage || '', prazo: el.dataset.prazo || '', kind: '', client: '', from: '', to: '', q: '' });
+    if (location.hash === '#/planejamentos') render(); else location.hash = '#/planejamentos';
+  },
+  'clear-filters': () => { Object.assign(ui.plannings, { client: '', from: '', to: '', q: '', kind: '', stage: '', prazo: '' }); render(); },
+  'board-mode': (el) => { ui.board.mode = el.dataset.v; render(); },
+  'board-kind': (el) => { ui.board.kind = el.dataset.v; render(); },
+  'client-kind': (el) => { ui.client.kind = el.dataset.v; render(); },
   'client-archived': (el) => { ui.client.archived = el.dataset.v; render(); },
 };
 
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
-  if (!el || el.dataset.action === 'toggle-menu') return;
+  if (!el || ['toggle-menu', 'stage', 'toggle-side'].includes(el.dataset.action)) return;
   const fn = actions[el.dataset.action];
   if (!fn) return;
   e.preventDefault();
@@ -1168,7 +1519,7 @@ document.addEventListener('click', async (e) => {
   try { await fn(el, e); } catch (err) { toast(err.message, 'err'); }
 });
 
-// Alteração rápida de status direto na listagem
+// Status de produção do vídeo direto na listagem
 document.addEventListener('change', async (e) => {
   const sel = e.target.closest('select[data-change="status"]');
   if (!sel) return;
@@ -1177,8 +1528,8 @@ document.addEventListener('change', async (e) => {
   wrap.classList.remove(prev); wrap.classList.add('st-' + sel.value);
   try {
     await api('PATCH', `/api/scripts/${sel.dataset.id}/status`, { status: sel.value });
-    toast(`Status: ${STATUS[sel.value].label}`);
-    refreshQuiet();
+    toast(sel.value === 'finalizado' ? 'Vídeo finalizado e concluído!' : `Status: ${STATUS[sel.value].label}`);
+    if (/^#\/atividade\//.test(location.hash)) { formGuard = null; render(); } else refreshQuiet();
   } catch (err) {
     toast(err.message, 'err');
     wrap.classList.remove('st-' + sel.value); wrap.classList.add(prev); sel.value = prev.slice(3);
@@ -1189,23 +1540,26 @@ document.addEventListener('change', async (e) => {
 
 let currentHash = location.hash;
 async function render() {
-  const h = location.hash || '#/clientes';
+  const h = location.hash || '#/painel';
   const parts = h.replace(/^#\/?/, '').split('/');
-  $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (parts[0] === 'roteiro' || parts[0] === 'planejamentos' ? 'planejamentos' : 'clientes')));
+  const section = parts[0] === 'atividade' ? 'planejamentos' : parts[0] || 'painel';
+  $$('.side-nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === section));
   try {
     if (parts[0] === 'clientes' && parts[1]) await viewClient(parts[1]);
-    else if (parts[0] === 'planejamentos' && parts[1]) await viewPlanning(parts[1]);
+    else if (parts[0] === 'clientes') await viewClients();
+    else if (parts[0] === 'planejamentos' && parts[1]) await viewBoard(parts[1]);
     else if (parts[0] === 'planejamentos') await viewPlannings();
-    else if (parts[0] === 'roteiro' && parts[1] === 'novo') await viewScriptForm(null, parts[2]);
-    else if (parts[0] === 'roteiro' && parts[1]) await viewScriptForm(parts[1]);
-    else await viewClients();
+    else if (parts[0] === 'atividade' && parts[1] === 'nova') await viewActivity(null, parts[2], parts[3]);
+    else if (parts[0] === 'atividade' && parts[1]) await viewActivity(parts[1]);
+    else if (parts[0] === 'links') await viewLinks();
+    else await viewDashboard();
   } catch (err) {
-    app.innerHTML = empty('Não foi possível carregar', err.message, '<a class="btn btn-primary" href="#/clientes">Voltar para Clientes</a>');
+    app.innerHTML = empty('Não foi possível carregar', err.message, '<a class="btn btn-primary" href="#/painel">Voltar ao painel</a>', 'alert');
   }
+  renderSidebar();
 }
-// Recarrega a tela atual mantendo a rolagem (usado após mudanças rápidas)
 async function refreshQuiet() {
-  if (/^#\/roteiro\//.test(location.hash)) return;
+  if (/^#\/atividade\//.test(location.hash)) return;
   const y = scrollY;
   await render();
   scrollTo(0, y);
@@ -1215,7 +1569,7 @@ window.addEventListener('hashchange', async () => {
   if (formGuard && formGuard()) {
     const target = location.hash;
     history.replaceState(null, '', currentHash);
-    const ok = await confirmDialog({ title: 'Descartar alterações?', message: 'Há alterações não salvas neste roteiro. Um rascunho fica guardado neste navegador, mas é recomendável salvar antes de sair.', confirm: 'Sair sem salvar', danger: true });
+    const ok = await confirmDialog({ title: 'Descartar alterações?', message: 'Há alterações não salvas nesta atividade. Um rascunho fica guardado neste navegador, mas é recomendável salvar antes de sair.', confirm: 'Sair sem salvar', danger: true });
     if (!ok) return;
     formGuard = null;
     location.hash = target;
@@ -1228,6 +1582,6 @@ window.addEventListener('hashchange', async () => {
 });
 window.addEventListener('beforeunload', (e) => { if (formGuard && formGuard()) { e.preventDefault(); e.returnValue = ''; } });
 
-if (!location.hash) history.replaceState(null, '', '#/clientes');
+if (!location.hash) history.replaceState(null, '', '#/painel');
 currentHash = location.hash;
 render();

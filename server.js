@@ -200,6 +200,7 @@ route('DELETE', '/api/scripts/:id', (p) => ({ ok: must(repo.deleteScript(p.id)) 
 route('POST', '/api/scripts/:id/stage', (p, b) => must(repo.stageAction(p.id, b.action, b)));
 route('DELETE', '/api/creatives/:id', (p) => must(repo.deleteCreative(p.id)));
 route('POST', '/api/creatives/:id/move', (p, b) => must(repo.moveCreative(p.id, Number(b.dir))));
+route('GET', '/api/recent-decisions', () => repo.listRecentDecisions(8));
 route('GET', '/api/meta', () => ({ formats: repo.FORMATS, maxUpload: repo.MAX_UPLOAD, today: repo.todayBR() }));
 
 route('GET', '/api/share/:kind/:id', (p) => must(repo.shareInfo(p.kind, p.id)));
