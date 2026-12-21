@@ -28,6 +28,8 @@ Se o cliente aprovar por outro canal (WhatsApp, reunião), use **"Cliente aprovo
 
 A aprovação do cliente é **opcional** (opção "Precisa da aprovação do cliente"). Sem ela, o roteiro vai direto para produção; com ela, só aparece para o videomaker depois de aprovado. Em produção, o status segue: 🟡 Aguardando envio do material · 🔵 Em edição · 🟢 Finalizado.
 
+**Aprovação do vídeo finalizado:** com o vídeo pronto, cole o link do **Google Drive** na atividade (também aceita YouTube e Vimeo) e clique em **Enviar vídeo para aprovação**. O cliente assiste ao vídeo dentro da própria página de aprovação e aprova ou pede ajustes; os ajustes pedidos aparecem também no link do videomaker. No Drive, o vídeo precisa estar compartilhado como **"Qualquer pessoa com o link"**. Se não quiser a aprovação do cliente, use **Concluir sem aprovação do cliente**.
+
 ## Links públicos (sem login)
 
 | Link | Endereço | Para quem | Conteúdo |

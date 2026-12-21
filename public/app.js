@@ -629,11 +629,24 @@ const COLUMNS = [
   { id: 'conteudo', title: 'Conteúdo', hint: 'Em criação ou com ajustes' },
   { id: 'cliente', title: 'Com o cliente', hint: 'Aguardando aprovação do conteúdo' },
   { id: 'producao', title: 'Produção', hint: 'Gravação, edição ou criação da arte' },
-  { id: 'arte', title: 'Arte com o cliente', hint: 'Somente criativos estáticos' },
+  { id: 'arte', title: 'Aprovação final', hint: 'Arte ou vídeo finalizado com o cliente' },
   { id: 'concluido', title: 'Concluído', hint: 'Aprovado e finalizado' },
 ];
+// Rótulos que mudam conforme o tipo (arte x vídeo final)
+function stageInfo(s) {
+  const v = s.kind === 'video';
+  if (s.stage === 'aprovacao_arte') return v ? { label: 'Vídeo final aguardando aprovação do cliente', short: 'Vídeo com o cliente', tone: 'blue' } : STAGE.aprovacao_arte;
+  if (s.stage === 'ajustes_arte') return v ? { label: 'Cliente pediu ajustes no vídeo', short: 'Ajustes no vídeo', tone: 'orange' } : STAGE.ajustes_arte;
+  return STAGE[s.stage];
+}
+function phaseName(phase, kind) {
+  if (phase === 'arte') return kind === 'video' ? { o: 'o vídeo final', no: 'no vídeo final', de: 'o vídeo final de' } : { o: 'a arte', no: 'na arte', de: 'a arte de' };
+  return kind === 'video' ? { o: 'o roteiro', no: 'no roteiro', de: 'o roteiro de' } : { o: 'o conteúdo', no: 'no conteúdo', de: 'o conteúdo de' };
+}
+const sentToClient = (s) => s.stage !== 'rascunho' && (!!s.needs_approval || ['aprovacao_arte', 'ajustes_arte'].includes(s.stage) || (s.approvals || []).some((a) => a.phase === 'arte'));
+
 const kindChip = (s) => `<span class="kchip k-${s.kind}">${ic(KIND[s.kind].icon)}${esc(KIND[s.kind].label)}${s.format ? ' · ' + esc(FORMAT_LABEL[s.format] || s.format) : ''}</span>`;
-const stageBadge = (s) => `<span class="sbadge t-${STAGE[s.stage].tone}">${esc(STAGE[s.stage].short)}</span>`;
+const stageBadge = (s) => `<span class="sbadge t-${stageInfo(s).tone}">${esc(stageInfo(s).short)}</span>`;
 function prodLabel(s) {
   if (s.kind === 'video' && s.stage === 'producao') return STATUS[s.status].short;
   if (s.kind === 'estatico' && s.stage === 'producao') return s.creative_count ? `${s.creative_count} arte${s.creative_count > 1 ? 's' : ''} · enviar ao cliente` : 'Subir as artes';
@@ -663,7 +676,11 @@ function transitionFor(s, col) {
     if (['producao', 'concluido', 'ajustes_arte'].includes(from)) return { action: 'voltar_conteudo', confirm: 'Voltar esta atividade para a fase de conteúdo? Ela precisará ser aprovada de novo.', msg: 'Atividade voltou para conteúdo.' };
   }
   if (col === 'arte') {
-    if (!isStatic) return { error: 'Roteiros de vídeo não têm aprovação de arte.' };
+    if (!isStatic) {
+      if (!['producao', 'ajustes_arte', 'concluido'].includes(from)) return { error: 'O vídeo vai para aprovação final depois da produção.' };
+      if (!s.video_url) return { error: 'Abra a atividade e cole o link do vídeo finalizado (Google Drive) antes de enviar ao cliente.' };
+      return { action: 'enviar_arte', msg: 'Vídeo enviado ao cliente. Compartilhe o link de aprovação.' };
+    }
     if (['producao', 'ajustes_arte'].includes(from)) return { action: 'enviar_arte', msg: 'Artes enviadas ao cliente.' };
     return { error: 'A arte só pode ir para o cliente depois que o conteúdo for aprovado e as artes enviadas.' };
   }
@@ -671,6 +688,7 @@ function transitionFor(s, col) {
     if (from === 'producao' && !isStatic) return { action: 'concluir', msg: 'Atividade concluída.' };
     if (['aprovacao_arte', 'ajustes_arte'].includes(from)) return { action: 'aprovar_manual', confirm: 'Marcar a arte como aprovada pelo cliente?', msg: 'Arte marcada como aprovada.' };
     if (isStatic) return { error: 'O criativo é concluído quando o cliente aprova a arte.' };
+    if (from === 'aprovacao_arte' || from === 'ajustes_arte') return { action: 'aprovar_manual', confirm: 'Marcar o vídeo como aprovado pelo cliente?', msg: 'Vídeo marcado como aprovado.' };
     return { error: 'Libere para produção antes de concluir.' };
   }
   return { error: 'Essa mudança não é possível nesta etapa.' };
@@ -768,7 +786,7 @@ function activityRows(list, { showContext = true } = {}) {
 function cardMenu(s) {
   return menu([
     { label: 'Abrir atividade', icon: 'edit', data: { action: 'goto', href: `#/atividade/${s.id}` } },
-    s.needs_approval && s.stage !== 'rascunho' ? { label: 'Copiar link de aprovação', icon: 'check', data: { action: 'copy', prefix: 'ai', token: s.approval_token, enabled: s.approval_enabled, kind: 'approval_script', id: s.id, name: s.name } } : null,
+    sentToClient(s) ? { label: 'Copiar link de aprovação', icon: 'check', data: { action: 'copy', prefix: 'ai', token: s.approval_token, enabled: s.approval_enabled, kind: 'approval_script', id: s.id, name: s.name } } : null,
     s.kind === 'video' ? { label: 'Copiar link do videomaker', icon: 'video', data: { action: 'copy', prefix: 'r', token: s.share_token, enabled: s.share_enabled, kind: 'script', id: s.id, name: s.name } } : null,
     '-',
     { label: 'Duplicar', icon: 'dup', data: { action: 'duplicate-script', id: s.id } },
@@ -779,7 +797,7 @@ function cardMenu(s) {
 function boardCard(s) {
   const dl = deadlineState({ ...s, status: s.stage === 'concluido' ? 'finalizado' : s.status });
   const warn = s.stage === 'ajustes' || s.stage === 'ajustes_arte';
-  const sub = warn ? `<span class="c-orange">✎ ${esc(STAGE[s.stage].short)}</span>` : prodLabel(s) ? `<span>${esc(prodLabel(s))}</span>` : '';
+  const sub = warn ? `<span class="c-orange">✎ ${esc(stageInfo(s).short)}</span>` : prodLabel(s) ? `<span>${esc(prodLabel(s))}</span>` : '';
   return `<article class="bcard ${warn ? 'is-warn' : ''} ${dl ? 'is-' + dl.cls : ''}" draggable="true" data-id="${s.id}">
     ${s.cover_id ? `<img class="bcover" src="${coverUrl(s.cover_id)}" alt="" loading="lazy" draggable="false">` : ''}
     <div class="bcard-top">${kindChip(s)}${cardMenu(s)}</div>
@@ -835,7 +853,7 @@ async function viewDashboard() {
       <section class="panel span2"><h2>${ic('chat')} Últimas respostas dos clientes</h2>
         ${recent.length ? `<div class="feed">${recent.map((a) => `<a class="feed-row" href="#/atividade/${a.script_id}">
           <span class="fdot ${a.decision === 'aprovado' ? 't-green' : 't-orange'}"></span>
-          <span><b>${esc(a.author || 'Cliente')}</b> ${a.decision === 'aprovado' ? (a.phase === 'arte' ? 'aprovou a arte de' : 'aprovou o conteúdo de') : (a.phase === 'arte' ? 'pediu ajustes na arte de' : 'pediu ajustes no conteúdo de')} <b>${esc(a.name)}</b>
+          <span><b>${esc(a.author || 'Cliente')}</b> ${a.decision === 'aprovado' ? 'aprovou ' + phaseName(a.phase, a.kind).de : 'pediu ajustes ' + phaseName(a.phase, a.kind).no + ' de'} <b>${esc(a.name)}</b>
           <small>${esc(a.client_name)} · ${esc(a.planning_name)} · ${esc(when(a.created_at))}</small>
           ${a.comment ? `<q>${esc(a.comment)}</q>` : ''}</span></a>`).join('')}</div>` : '<p class="muted small pad">As respostas dos clientes aparecem aqui.</p>'}
       </section>
@@ -1092,11 +1110,11 @@ function stepper(s) {
   const steps = s.kind === 'estatico'
     ? [['conteudo', 'Conteúdo'], ['cliente', 'Aprovação do texto'], ['producao', 'Artes'], ['arte', 'Aprovação da arte'], ['concluido', 'Concluído']]
     : s.needs_approval
-      ? [['conteudo', 'Roteiro'], ['cliente', 'Aprovação do cliente'], ['producao', 'Produção'], ['concluido', 'Concluído']]
-      : [['conteudo', 'Roteiro'], ['producao', 'Produção'], ['concluido', 'Concluído']];
+      ? [['conteudo', 'Roteiro'], ['cliente', 'Aprovação do roteiro'], ['producao', 'Produção'], ['arte', 'Aprovação do vídeo'], ['concluido', 'Concluído']]
+      : [['conteudo', 'Roteiro'], ['producao', 'Produção'], ['arte', 'Aprovação do vídeo'], ['concluido', 'Concluído']];
   const cur = STAGE[s.stage].col;
   const idx = steps.findIndex(([k]) => k === cur);
-  return `<ol class="stepper">${steps.map(([k, l], i) => `<li class="${i < idx ? 'done' : i === idx ? 'cur' : ''} ${i === idx && (s.stage === 'ajustes' || s.stage === 'ajustes_arte') ? 'warn' : ''}"><i>${i < idx ? '✓' : i + 1}</i><span>${esc(l)}</span></li>`).join('')}</ol>`;
+  return `<ol class="stepper">${steps.map(([k, l], i) => `<li class="${i < idx ? 'done' : i === idx ? 'cur' : ''} ${i === idx && (s.stage === 'ajustes' || s.stage === 'ajustes_arte') ? 'warn' : ''} ${k === 'arte' && s.kind === 'video' && i < idx && !(s.approvals || []).some((a) => a.phase === 'arte') ? 'skipped' : ''}"><i>${i < idx ? '✓' : i + 1}</i><span>${esc(l)}</span></li>`).join('')}</ol>`;
 }
 
 function stagePanel(s) {
@@ -1130,27 +1148,36 @@ function stagePanel(s) {
         info = s.creatives.length ? 'Confira as artes e envie para o cliente aprovar a versão final.' : 'Conteúdo aprovado! Agora suba as artes logo abaixo.';
         L.push(btn('enviar_arte', 'Enviar artes para aprovação', 'btn-primary', 'send'));
       } else {
-        info = 'Roteiro liberado. Compartilhe o link com o videomaker e acompanhe o status.';
-        L.push(btn('concluir', 'Marcar como concluído', 'btn-primary', 'check'));
+        info = s.video_url ? 'Vídeo pronto? Envie o link para o cliente aprovar, ou conclua sem a aprovação dele.' : 'Roteiro liberado. Compartilhe o link com o videomaker. Quando o vídeo ficar pronto, cole o link do Drive abaixo e envie para o cliente aprovar.';
+        L.push(btn('enviar_arte', 'Enviar vídeo para aprovação', s.video_url ? 'btn-primary' : 'btn-ghost', 'send'));
+        L.push(btn('concluir', 'Concluir sem aprovação do cliente', 'btn-ghost', 'check'));
       }
       L.push(btn('voltar_conteudo', 'Voltar para conteúdo', 'btn-link'));
       break;
     case 'ajustes_arte':
-      info = 'O cliente pediu ajustes na arte. Troque as artes abaixo e envie de novo.';
-      L.push(btn('enviar_arte', 'Reenviar artes para aprovação', 'btn-primary', 'send'));
-      L.push(btn('aprovar_manual', 'Marcar arte como aprovada', 'btn-ghost', 'check'));
+      if (s.kind === 'video') {
+        info = 'O cliente pediu ajustes no vídeo. Faça os ajustes, atualize o link abaixo (se mudou) e envie de novo.';
+        L.push(btn('enviar_arte', 'Reenviar vídeo para aprovação', 'btn-primary', 'send'));
+        L.push(btn('aprovar_manual', 'Marcar vídeo como aprovado', 'btn-ghost', 'check'));
+      } else {
+        info = 'O cliente pediu ajustes na arte. Troque as artes abaixo e envie de novo.';
+        L.push(btn('enviar_arte', 'Reenviar artes para aprovação', 'btn-primary', 'send'));
+        L.push(btn('aprovar_manual', 'Marcar arte como aprovada', 'btn-ghost', 'check'));
+      }
       break;
     case 'aprovacao_arte':
-      info = 'Artes enviadas. Aguardando a aprovação final do cliente.';
+      info = s.kind === 'video' ? 'Vídeo enviado. O cliente assiste pelo link de aprovação e aprova ou pede ajustes.' : 'Artes enviadas. Aguardando a aprovação final do cliente.';
       L.push(btn('aprovar_manual', 'Cliente aprovou por outro canal', 'btn-ghost', 'check'));
-      L.push(btn('cancelar_arte', 'Cancelar envio e trocar artes', 'btn-link'));
+      L.push(btn('cancelar_arte', s.kind === 'video' ? 'Cancelar envio e trocar o vídeo' : 'Cancelar envio e trocar artes', 'btn-link'));
       break;
     case 'concluido':
-      info = s.kind === 'estatico' ? 'Arte aprovada pelo cliente. Pronto para publicar!' : 'Vídeo finalizado.';
+      info = s.kind === 'estatico' ? 'Arte aprovada pelo cliente. Pronto para publicar!'
+        : (s.approvals || []).some((a) => a.phase === 'arte' && a.decision === 'aprovado') ? 'Vídeo aprovado pelo cliente. Pronto para publicar!' : 'Vídeo finalizado.';
+      if (s.kind === 'video' && !(s.approvals || []).some((a) => a.phase === 'arte' && a.decision === 'aprovado')) L.push(btn('enviar_arte', 'Enviar vídeo para aprovação do cliente', s.video_url ? 'btn-primary' : 'btn-ghost', 'send'));
       L.push(btn('reabrir', 'Reabrir atividade', 'btn-ghost'));
       break;
   }
-  const approvalLink = s.needs_approval && s.stage !== 'rascunho' ? `
+  const approvalLink = sentToClient(s) ? `
     <div class="linkbox"><span>${ic('check')} Link de aprovação desta atividade</span>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost btn-sm" data-action="copy" data-prefix="ai" data-token="${s.approval_token}" data-enabled="${s.approval_enabled}" data-kind="approval_script" data-id="${s.id}" data-name="${esc(s.name)}">${ic('copy')} Copiar</button>
@@ -1163,9 +1190,9 @@ function stagePanel(s) {
         <button type="button" class="btn btn-ghost btn-sm" data-action="copy" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">${ic('copy')} Copiar</button>
         <button type="button" class="btn btn-ghost btn-sm" data-action="open-public" data-prefix="r" data-token="${s.share_token}" data-enabled="${s.share_enabled}">${ic('ext')} Ver</button>
         <button type="button" class="btn btn-link btn-sm" data-action="share" data-kind="script" data-id="${s.id}" data-name="${esc(s.name)}">Gerenciar</button>
-      </div>${!['producao', 'concluido'].includes(s.stage) ? '<small class="c-orange">Ainda não liberado: o videomaker verá um aviso de que o roteiro está em aprovação.</small>' : ''}</div>` : '';
+      </div>${['rascunho', 'aprovacao', 'ajustes'].includes(s.stage) ? '<small class="c-orange">Ainda não liberado: o videomaker verá um aviso de que o roteiro está em aprovação.</small>' : ''}</div>` : '';
   return `<div class="spanel">
-    <div class="spanel-stage"><span class="sbadge t-${STAGE[s.stage].tone}">${esc(STAGE[s.stage].label)}</span>
+    <div class="spanel-stage"><span class="sbadge t-${stageInfo(s).tone}">${esc(stageInfo(s).label)}</span>
       ${s.kind === 'video' && ['producao', 'concluido'].includes(s.stage) ? `<div class="prod">Status da produção ${statusSelect(s)}</div>` : ''}</div>
     ${lastAdj && (s.stage === 'ajustes' || s.stage === 'ajustes_arte') ? `<div class="adj-box"><b>${esc(lastAdj.author || 'Cliente')} pediu:</b><p>${esc(lastAdj.comment || '')}</p></div>` : ''}
     ${info ? `<p class="spanel-info">${esc(info)}</p>` : ''}
@@ -1178,13 +1205,28 @@ function historyPanel(s) {
   if (!s.approvals || !s.approvals.length) return '';
   const when = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
   const txt = (a) => {
-    const ph = a.phase === 'arte' ? 'a arte' : 'o conteúdo';
-    if (a.decision === 'enviado') return `Enviado ${ph} para aprovação`;
-    if (a.decision === 'aprovado') return `${a.author || 'Cliente'} aprovou ${ph}${a.source === 'equipe' ? ' (registrado pela equipe)' : ''}`;
-    return `${a.author || 'Cliente'} pediu ajustes n${a.phase === 'arte' ? 'a arte' : 'o conteúdo'}`;
+    const ph = phaseName(a.phase, s.kind);
+    if (a.decision === 'enviado') return `Enviado ${ph.o} para aprovação`;
+    if (a.decision === 'aprovado') return `${a.author || 'Cliente'} aprovou ${ph.o}${a.source === 'equipe' ? ' (registrado pela equipe)' : ''}`;
+    return `${a.author || 'Cliente'} pediu ajustes ${ph.no}`;
   };
   return `<section class="side-card"><h3>${ic('chat')} Histórico de aprovação</h3><ol class="timeline">${[...s.approvals].reverse().map((a) => `
     <li class="tl-${a.decision}"><b>${esc(txt(a))}</b><time>${esc(when(a.created_at))}</time>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}</li>`).join('')}</ol></section>`;
+}
+
+function videoPanel(s) {
+  const locked = s.stage === 'aprovacao_arte';
+  const v = s.video;
+  return `<section class="arts" id="video-final">
+    <div class="arts-head"><h3>${ic('video')} Vídeo finalizado</h3>${v && v.provider !== 'link' ? `<span class="sbadge t-green">${esc({ drive: 'Google Drive', youtube: 'YouTube', vimeo: 'Vimeo' }[v.provider])}</span>` : ''}</div>
+    <label class="field"><span>Link do vídeo (Google Drive)</span>
+      <div class="input-ic">${ic('link')}<input name="video_url" inputmode="url" value="${esc(s.video_url || '')}" placeholder="https://drive.google.com/file/d/…" ${locked ? 'readonly' : ''}>
+      ${s.video_url ? `<a class="icon-btn" href="${esc(v ? v.open : s.video_url)}" target="_blank" rel="noopener noreferrer" title="Abrir em nova aba">${ic('ext')}</a>` : ''}</div>
+      <small class="hint">${locked ? 'Para trocar o vídeo, cancele o envio ao lado.' : 'No Drive: clique com o botão direito no vídeo → Compartilhar → em "Acesso geral" escolha <b>Qualquer pessoa com o link</b> → Copiar link. Também aceita YouTube e Vimeo.'}</small></label>
+    ${v && v.embed ? `<div class="player ${v.vertical ? 'player-v' : ''}"><iframe src="${esc(v.embed)}" title="Prévia do vídeo" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin"></iframe></div>
+      <small class="hint">É assim que o cliente vai assistir. Se aparecer "Você precisa de acesso", ajuste o compartilhamento no Drive.</small>` : ''}
+    ${v && !v.embed ? '<p class="hint c-orange">Este link não é de um arquivo de vídeo do Drive, YouTube ou Vimeo. O cliente verá um botão para abrir o link em outra aba.</p>' : ''}
+  </section>`;
 }
 
 function artsPanel(s) {
@@ -1229,6 +1271,7 @@ async function viewActivity(scriptId, planningId, newKind) {
       <div class="act-body">
         <div class="act-main">
           ${s && isStatic && !['rascunho', 'ajustes', 'aprovacao'].includes(s.stage) ? artsPanel(s) : ''}
+          ${s && !isStatic && ['producao', 'ajustes_arte', 'aprovacao_arte', 'concluido'].includes(s.stage) ? videoPanel(s) : ''}
           <div class="card-block">
             <label class="field"><span>Nome da atividade *</span><input name="name" maxlength="200" required value="${esc(data.name)}" placeholder="${isStatic ? 'Ex.: Post — Promoção de verão' : 'Ex.: Apresentação de produto, Vídeo institucional…'}"></label>
             <div class="grid3">
@@ -1275,6 +1318,7 @@ async function viewActivity(scriptId, planningId, newKind) {
     publish_date: f.publish_date.value, deadline_date: f.deadline_date.value,
     needs_approval: isStatic ? true : !!(f.needs_approval && f.needs_approval.checked),
     caption_html: edCaption ? edCaption.getHTML() : '',
+    ...(f.video_url ? { video_url: f.video_url.value } : {}),
     body_html: edBody.getHTML(), instructions_html: edInstr.getHTML(),
   });
   const initial = JSON.stringify(collect());
@@ -1373,7 +1417,7 @@ async function viewActivity(scriptId, planningId, newKind) {
     if (dirty()) { const ok = await save('silent'); if (!ok) return; }
     try {
       await api('POST', `/api/scripts/${s.id}/stage`, { action, note });
-      const msgs = { enviar_aprovacao: 'Enviado ao cliente! Copie o link de aprovação e mande para ele.', enviar_arte: 'Artes enviadas ao cliente!', aprovar_manual: 'Aprovação registrada.', liberar_producao: 'Liberado para produção.', concluir: 'Atividade concluída!', reabrir: 'Atividade reaberta.', cancelar_envio: 'Envio cancelado.', cancelar_arte: 'Envio da arte cancelado.', voltar_conteudo: 'Voltou para a fase de conteúdo.' };
+      const msgs = { enviar_aprovacao: 'Enviado ao cliente! Copie o link de aprovação e mande para ele.', enviar_arte: s.kind === 'video' ? 'Vídeo enviado ao cliente! Copie o link de aprovação e mande para ele.' : 'Artes enviadas ao cliente!', aprovar_manual: 'Aprovação registrada.', liberar_producao: 'Liberado para produção.', concluir: 'Atividade concluída!', reabrir: 'Atividade reaberta.', cancelar_envio: 'Envio cancelado.', cancelar_arte: 'Envio da arte cancelado.', voltar_conteudo: 'Voltou para a fase de conteúdo.' };
       toast(msgs[action] || 'Etapa atualizada.');
       formGuard = null;
       await viewActivity(s.id);

@@ -195,3 +195,10 @@ main.wrap{padding-top:20px;padding-bottom:28px}
 .hist p{margin:4px 0 0;background:#f8fafc;border-radius:8px;padding:6px 10px;white-space:pre-line}
 @media (max-width:560px){.ap-btns{grid-template-columns:1fr}.gallery.multi .slide{flex-basis:92%}}
 [hidden]{display:none!important}
+/* Vídeo finalizado */
+.player{position:relative;width:100%;aspect-ratio:16/9;background:#111;border-radius:12px;overflow:hidden;margin-bottom:10px}
+.player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.player-v{aspect-ratio:9/16;width:min(100%,calc(78vh * 9 / 16));margin-left:auto;margin-right:auto}
+.fold summary{cursor:pointer;font-weight:600;color:var(--accent);padding:4px 0}
+.fold[open] summary{margin-bottom:8px}
+.notice-adj{background:#fff1e0;color:#9a3412;border-color:#fed7aa;white-space:pre-line}

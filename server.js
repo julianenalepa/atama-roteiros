@@ -15,6 +15,7 @@ const crypto = require('node:crypto');
 const { db, DB_FILE } = require('./lib/db');
 const repo = require('./lib/repo');
 const pub = require('./lib/public');
+const { FRAME_SRC } = require('./lib/video');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -34,7 +35,7 @@ const BASE_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
 };
-const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const CSP = `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src ${FRAME_SRC}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { ...BASE_HEADERS, ...headers });
