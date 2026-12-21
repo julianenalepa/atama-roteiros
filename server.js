@@ -65,6 +65,44 @@ function readBody(req, limit = 3_000_000) {
     req.on('error', reject);
   });
 }
+function readRaw(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(Object.assign(new Error(`Arquivo muito grande (máximo ${Math.round(limit / 1048576)} MB).`), { status: 413 })); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+// Envia um arquivo de arte (com suporte a Range, necessário para vídeo no iPhone)
+function sendFile(req, res, c) {
+  const file = repo.creativePath(c);
+  let stat;
+  try { stat = fs.statSync(file); } catch { return send(res, 404, 'Arquivo não encontrado'); }
+  const headers = {
+    ...BASE_HEADERS,
+    'Content-Type': c.mime,
+    'Cache-Control': 'private, max-age=3600',
+    'Accept-Ranges': 'bytes',
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(c.original_name || 'arte')}`,
+    'X-Robots-Tag': 'noindex',
+  };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : stat.size - 1;
+    start = Math.max(0, start); end = Math.min(stat.size - 1, end);
+    if (start > end) { res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` }); return res.end(); }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
 function parseCookies(req) {
   const out = {};
   (req.headers.cookie || '').split(';').forEach((p) => {
@@ -159,6 +197,11 @@ route('PATCH', '/api/scripts/:id/status', (p, b) => must(repo.updateScript(p.id,
 route('POST', '/api/scripts/:id/duplicate', (p, b) => must(repo.duplicateScript(p.id, b.planning_id)));
 route('DELETE', '/api/scripts/:id', (p) => ({ ok: must(repo.deleteScript(p.id)) }));
 
+route('POST', '/api/scripts/:id/stage', (p, b) => must(repo.stageAction(p.id, b.action, b)));
+route('DELETE', '/api/creatives/:id', (p) => must(repo.deleteCreative(p.id)));
+route('POST', '/api/creatives/:id/move', (p, b) => must(repo.moveCreative(p.id, Number(b.dir))));
+route('GET', '/api/meta', () => ({ formats: repo.FORMATS, maxUpload: repo.MAX_UPLOAD, today: repo.todayBR() }));
+
 route('GET', '/api/share/:kind/:id', (p) => must(repo.shareInfo(p.kind, p.id)));
 route('POST', '/api/share/:kind/:id', (p, b) => must(repo.shareAction(p.kind, p.id, b.action)));
 
@@ -180,6 +223,23 @@ async function handleApi(req, res, url) {
   }
 
   if (!isAuthed(req)) return json(res, 401, { error: 'Sessão expirada. Faça login novamente.' });
+
+  // Arquivos de arte (painel interno)
+  const fm = /^\/api\/creatives\/([0-9a-f-]{36})\/file$/.exec(url.pathname);
+  if (fm && (req.method === 'GET' || req.method === 'HEAD')) {
+    const c = repo.getCreative(fm[1]);
+    return c ? sendFile(req, res, c) : json(res, 404, { error: 'Arquivo não encontrado.' });
+  }
+  // Upload de arte: corpo binário. O cabeçalho próprio impede envio a partir de outros sites (CSRF).
+  const um = /^\/api\/scripts\/([0-9a-f-]{36})\/creatives$/.exec(url.pathname);
+  if (um && req.method === 'POST') {
+    if (req.headers['x-atama-upload'] !== '1') return json(res, 415, { error: 'Requisição inválida.' });
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const name = decodeURIComponent(String(req.headers['x-file-name'] || 'arte'));
+    const buf = await readRaw(req, repo.MAX_UPLOAD);
+    return json(res, 200, must(repo.addCreative(um[1], buf, mime, name)));
+  }
+
   // Proteção extra contra CSRF: mutações só com JSON vindo do próprio painel.
   if (req.method !== 'GET' && !(req.headers['content-type'] || '').includes('application/json')) {
     return json(res, 415, { error: 'Requisição inválida.' });
@@ -200,23 +260,62 @@ async function handleApi(req, res, url) {
 
 /* ───────────── Páginas públicas (somente leitura, sem login) ───────────── */
 
-const PUBLIC_KINDS = { g: 'global', c: 'client', p: 'planning', r: 'script' };
+const decisionAttempts = new Map();
+function decisionLimited(ip) {
+  const t = Date.now();
+  const e = decisionAttempts.get(ip) || { n: 0, t };
+  if (t - e.t > 10 * 60000) { e.n = 0; e.t = t; }
+  e.n++; decisionAttempts.set(ip, e);
+  return e.n > 60;
+}
 
-function handlePublic(req, res, prefix, token, scriptId) {
+async function handlePublic(req, res, prefix, token, scriptId, fileId, action) {
   const headers = { 'X-Robots-Tag': 'noindex, nofollow' };
   const notFound = () => html(res, 404, pub.notFound(), headers);
-  const scope = repo.publicByToken(PUBLIC_KINDS[prefix], token);
-  if (!scope) return notFound();
+  const scope = repo.publicByToken(prefix, token);
+  if (!scope) return action ? json(res, 404, { error: 'Este link de aprovação foi desativado ou não existe mais.' }) : notFound();
   const base = `/${prefix}/${token}`;
+  const single = scope.kind === 'script' || scope.kind === 'approval_script';
+  if (single && scriptId) return notFound();
+  const targetId = single ? scope.id : scriptId;
+
+  // Decisão do cliente (aprovar / pedir ajustes)
+  if (action) {
+    if (!scope.kind.startsWith('approval_') || !targetId) return json(res, 404, { error: 'Link inválido.' });
+    if (!(req.headers['content-type'] || '').includes('application/json')) return json(res, 415, { error: 'Requisição inválida.' });
+    const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (decisionLimited(ip)) return json(res, 429, { error: 'Muitas respostas seguidas. Aguarde alguns minutos.' });
+    const b = await readBody(req, 50_000);
+    const r = repo.clientDecision(scope, targetId, b);
+    return r ? json(res, 200, { ok: true, stage: r.stage }) : json(res, 404, { error: 'Conteúdo não encontrado.' });
+  }
+
+  // Arquivos de arte acessíveis por este link
+  if (fileId) {
+    const c = repo.getCreative(fileId);
+    if (!c || !targetId || c.script_id !== targetId || !repo.scriptInScope(scope, targetId)) return send(res, 404, 'Não encontrado');
+    return sendFile(req, res, c);
+  }
+
+  // Página de aprovação do cliente
+  if (scope.kind === 'approval_planning' || scope.kind === 'approval_script') {
+    if (scriptId) return notFound();
+    const planning = scope.kind === 'approval_planning' ? repo.getPlanning(scope.id) : null;
+    const items = scope.kind === 'approval_planning'
+      ? repo.publicScripts(scope).map((s) => repo.getScript(s.id))
+      : repo.publicScripts(scope);
+    if (scope.kind === 'approval_script' && !items.length) return notFound();
+    return html(res, 200, pub.renderApproval({ kind: scope.kind, items, planning, basePath: base }), headers);
+  }
 
   if (scope.kind === 'script') {
     if (scriptId) return notFound();
     const s = repo.scriptInScope(scope, scope.id);
-    return s ? html(res, 200, pub.renderScript(s), headers) : notFound();
+    return s ? html(res, 200, pub.renderScript(s, { basePath: base }), headers) : notFound();
   }
   if (scriptId) {
     const s = repo.scriptInScope(scope, scriptId);
-    return s ? html(res, 200, pub.renderScript(s, { back: { href: base, label: 'Voltar para a lista' } }), headers) : notFound();
+    return s ? html(res, 200, pub.renderScript(s, { basePath: `${base}/${s.id}`, back: { href: base, label: 'Voltar para a lista' } }), headers) : notFound();
   }
   const scripts = repo.publicScripts(scope);
   if (scope.kind === 'global') return html(res, 200, pub.renderGroup({ kind: 'global', scripts, basePath: base }), headers);
@@ -235,8 +334,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/favicon.ico') return serveAsset(res, 'favicon.svg');
     if (p === '/health') return json(res, 200, { ok: true });
 
-    const pm = /^\/([gcpr])\/([A-Za-z0-9_-]+)(?:\/([0-9a-f-]{36}))?\/?$/.exec(p);
-    if (pm && req.method === 'GET') return handlePublic(req, res, pm[1], pm[2], pm[3]);
+    // /prefixo/token[/atividade][/f/arquivo | /decisao]
+    const pm = /^\/(g|c|p|r|ap|ai)\/([A-Za-z0-9_-]{16,64})(?:\/([0-9a-f-]{36}))?(?:\/f\/([0-9a-f-]{36})|\/(decisao))?\/?$/.exec(p);
+    if (pm) {
+      const isPost = req.method === 'POST';
+      if (pm[5] ? isPost : (req.method === 'GET' || req.method === 'HEAD')) return await handlePublic(req, res, pm[1], pm[2], pm[3], pm[4], pm[5]);
+      return send(res, 405, 'Método não permitido');
+    }
 
     if (p === '/login') return isAuthed(req) ? redirect(res, '/') : servePage(res, 'login.html');
     if (p === '/' || p === '/index.html') return isAuthed(req) ? servePage(res, 'index.html') : redirect(res, '/login');
