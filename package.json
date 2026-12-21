@@ -2,7 +2,7 @@
   "name": "atama-roteiros",
   "version": "1.0.0",
   "private": true,
-  "description": "Painel interno da Atama para planejamento de roteiros de gravação, com links públicos de visualização.",
+  "description": "Painel interno da Diagrama Design: planejamento de roteiros e criativos, com aprovação do cliente por link.",
   "main": "server.js",
   "engines": { "node": ">=22.13" },
   "scripts": {

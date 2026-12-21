@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Atama Roteiros
+title Diagrama Design
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
@@ -13,7 +13,7 @@ if errorlevel 1 (
   exit /b
 )
 echo.
-echo  ==== ATAMA ROTEIROS ====
+echo  ==== DIAGRAMA DESIGN - PAINEL ====
 echo.
 set /p ADMIN_PASSWORD= Digite a senha do painel e aperte Enter: 
 echo.

@@ -356,7 +356,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Atama · Roteiros rodando em http://localhost:${PORT}`);
+  console.log(`Diagrama Design · painel rodando em http://localhost:${PORT}`);
   console.log(`Banco de dados: ${DB_FILE}`);
 });
 

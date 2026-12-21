@@ -10,7 +10,7 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 echo ""
-echo " ==== ATAMA ROTEIROS ===="
+echo " ==== DIAGRAMA DESIGN · PAINEL ===="
 echo ""
 read -r -s -p " Digite a senha do painel e aperte Enter: " ADMIN_PASSWORD; echo
 export ADMIN_PASSWORD

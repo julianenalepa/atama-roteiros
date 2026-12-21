@@ -1,4 +1,4 @@
-/* Atama · Roteiros — painel administrativo (SPA sem dependências) */
+/* Diagrama Design — painel administrativo (SPA sem dependências) */
 'use strict';
 
 /* ════════════════ Utilidades ════════════════ */
@@ -721,7 +721,7 @@ function stageBar(p) {
 
 function planningCards(list, { showClient = true } = {}) {
   return `<div class="pgrid">${list.map((p) => `
-    <article class="pcard ${p.archived ? 'is-archived' : ''}" style="--c:${esc(p.client_color || '#14b8a6')}">
+    <article class="pcard ${p.archived ? 'is-archived' : ''}" style="--c:${esc(p.client_color || '#85712f')}">
       <a class="pcard-main" href="#/planejamentos/${p.id}">
         <div class="pcard-top">
           ${showClient ? avatar(p.client_logo, p.client_name, p.client_color, 'sm') : ''}
@@ -853,11 +853,11 @@ async function viewClients() {
         <div class="search">${ic('search')}<input id="cq" type="search" placeholder="Buscar cliente…" value="${esc(ui.clientsQ)}"></div>
         <button class="btn btn-primary" data-action="new-client">${ic('plus')} Novo cliente</button>
       </div></div>
-    ${!clients.length ? empty('Nenhum cliente cadastrado', 'Comece adicionando o primeiro cliente da Atama.', `<button class="btn btn-primary" data-action="new-client">${ic('plus')} Adicionar cliente</button>`, 'users')
+    ${!clients.length ? empty('Nenhum cliente cadastrado', 'Comece adicionando o primeiro cliente.', `<button class="btn btn-primary" data-action="new-client">${ic('plus')} Adicionar cliente</button>`, 'users')
     : !list.length ? empty('Nenhum cliente encontrado', 'Tente outro termo de busca.', '', 'search')
     : `<div class="ctable">
       <div class="ct-head"><span>Cliente</span><span>Planejamentos ativos</span><span>Atividades</span><span>Situação</span><span></span></div>
-      ${list.map((c) => `<div class="ct-row" style="--c:${esc(c.color || '#14b8a6')}">
+      ${list.map((c) => `<div class="ct-row" style="--c:${esc(c.color || '#85712f')}">
         <a class="ct-name" href="#/clientes/${c.id}">${avatar(c.logo, c.name, c.color, 'md')}<span><b>${esc(c.name)}</b><small>${esc(c.instagram || c.contact_name || '—')}</small></span></a>
         <div><span class="m-label">Planejamentos ativos</span>${c.active_planning_count}</div>
         <div><span class="m-label">Atividades</span>${c.script_count}</div>
@@ -899,7 +899,7 @@ async function viewClient(id) {
   ].filter(Boolean).join('');
   app.innerHTML = `
     <nav class="crumbs"><a href="#/clientes">Clientes</a>${ic('chev')}<b>${esc(c.name)}</b></nav>
-    <section class="chero" style="--c:${esc(c.color || '#14b8a6')}">
+    <section class="chero" style="--c:${esc(c.color || '#85712f')}">
       ${avatar(c.logo, c.name, c.color, 'xl')}
       <div class="chero-t"><h1>${esc(c.name)}</h1>${contact ? `<div class="contact">${contact}</div>` : ''}${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}</div>
       <div class="hero-actions">
