@@ -96,6 +96,8 @@ h1{font-size:24px;margin:0}
 .kchip .ic{width:12px;height:12px}
 .k-video{background:var(--v-bg);color:var(--v)}
 .k-estatico{background:#f5ecd0;color:#7a6526}
+.k-banner{background:#e3f1ec;color:#1f6b52}
+.k-layout{background:#e6eef8;color:#2b5687}
 .sbadge{display:inline-flex;align-items:center;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap}
 .dl{display:block;font-size:11.5px;font-weight:700;margin-top:1px}
 .dl-late{color:var(--red)}.dl-soon{color:var(--orange)}
@@ -321,6 +323,11 @@ section.panel+section.panel{margin-top:16px}
 .arts-locked .ic{width:20px;height:20px;margin-top:2px}
 .arts-locked b{display:block;color:var(--ink2)}
 .arts-locked small{font-size:12.5px}
+.arts-replace{display:flex;gap:12px;align-items:flex-start;background:#fff7ea;border:1px solid #f0d9ad;border-radius:12px;padding:12px 14px;color:#8a5a12;margin-bottom:12px}
+.arts-replace .ic{width:18px;height:18px;margin-top:2px;flex:none}
+.arts-replace b{display:block}.arts-replace small{font-size:12.5px}
+.art.art-old{opacity:.55}
+.art.art-old .art-media{outline:2px dashed #e0b765;outline-offset:-2px}
 .dropzone{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;border:2px dashed #d9cb98;background:#fbf8ee;border-radius:12px;padding:22px 14px;color:var(--accent-h);cursor:pointer}
 .dropzone .ic{width:24px;height:24px}
 .dropzone small{color:var(--muted)}

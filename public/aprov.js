@@ -28,7 +28,7 @@
       var card = form.closest('.ap-card');
       form.outerHTML = '<div class="ap-thanks">' + (decision === 'aprovar'
         ? '✓ Aprovado! Obrigado, a equipe da Diagrama Design já foi avisada.'
-        : '✎ Pedido de ajustes enviado. A equipe vai ajustar e enviar de novo para você.') + '</div>';
+        : '✎ Ajustes solicitados! A equipe vai ajustar e enviar de novo para você.') + '</div>';
       card.classList.add('answered');
       setTimeout(function () { location.reload(); }, 2200);
     }).catch(function (e) {
