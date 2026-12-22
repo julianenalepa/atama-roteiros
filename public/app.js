@@ -612,15 +612,15 @@ async function planningForm(planning, presetClientId) {
 
 const KIND = {
   video: { label: 'Vídeo', long: 'Roteiro de vídeo', icon: 'video', plural: 'Vídeos' },
-  estatico: { label: 'Estático', long: 'Criativo estático', icon: 'image', plural: 'Estáticos' },
+  estatico: { label: 'Criativo', long: 'Criativo para redes', icon: 'image', plural: 'Criativos' },
   banner: { label: 'Banner', long: 'Banner', icon: 'banner', plural: 'Banners' },
   layout: { label: 'Layout', long: 'Layout de site', icon: 'layout', plural: 'Layouts' },
 };
-const FORMAT_LABEL = { reels: 'Reels', stories: 'Stories', tiktok: 'TikTok', youtube: 'YouTube', feed: 'Feed', carrossel: 'Carrossel', outro: 'Outro',
+const FORMAT_LABEL = { imagem: 'Imagem única', video_criativo: 'Vídeo', reels: 'Reels', stories: 'Stories', tiktok: 'TikTok', youtube: 'YouTube', feed: 'Feed', carrossel: 'Carrossel', outro: 'Outro',
   site: 'Site', redes: 'Redes sociais', impresso: 'Impresso', email: 'E-mail marketing', landing: 'Landing page', loja: 'Loja virtual' };
 const FORMATS = {
   video: ['reels', 'stories', 'tiktok', 'youtube', 'outro'],
-  estatico: ['feed', 'carrossel', 'stories', 'outro'],
+  estatico: ['imagem', 'carrossel', 'video_criativo'],
   banner: ['site', 'redes', 'impresso', 'email', 'outro'],
   layout: ['site', 'landing', 'loja', 'outro'],
 };
@@ -670,7 +670,8 @@ function phaseName(phase, kind) {
 }
 const sentToClient = (s) => s.stage !== 'rascunho' && (!!s.needs_approval || ['aprovacao_arte', 'ajustes_arte'].includes(s.stage) || (s.approvals || []).some((a) => a.phase === 'arte'));
 
-const kindChip = (s) => `<span class="kchip k-${s.kind}">${ic(KIND[s.kind].icon)}${esc(KIND[s.kind].label)}${s.format ? ' · ' + esc(FORMAT_LABEL[s.format] || s.format) : ''}</span>`;
+const outputsLabel = (o) => (o ? String(o).split(',').map((x) => (x === 'feed' ? 'Feed' : 'Stories')).join(' + ') : '');
+const kindChip = (s) => `<span class="kchip k-${s.kind}">${ic(KIND[s.kind].icon)}${esc(KIND[s.kind].label)}${s.format ? ' · ' + esc(FORMAT_LABEL[s.format] || s.format) : ''}${s.outputs ? ' · ' + esc(outputsLabel(s.outputs)) : ''}</span>`;
 const stageBadge = (s) => `<span class="sbadge t-${stageInfo(s).tone}">${esc(stageInfo(s).short)}</span>`;
 function prodLabel(s) {
   if (s.kind === 'video' && s.stage === 'producao') return STATUS[s.status].short;
@@ -1146,7 +1147,7 @@ function chooseKind(planningId) {
     title: 'Nova atividade', size: 'modal-md',
     body: `<div class="kind-pick">
       <button class="kp" data-kind="video"><span class="kp-ico k-video">${ic('video')}</span><b>Roteiro de vídeo</b><small>Roteiro para gravação. A aprovação do cliente é opcional; depois segue para o videomaker.</small></button>
-      <button class="kp" data-kind="estatico"><span class="kp-ico k-estatico">${ic('image')}</span><b>Criativo estático</b><small>Post, carrossel ou stories. O cliente aprova o texto, você sobe as artes e ele aprova a arte final.</small></button>
+      <button class="kp" data-kind="estatico"><span class="kp-ico k-estatico">${ic('image')}</span><b>Criativo para redes</b><small>Imagem única, carrossel ou vídeo curto, em feed e/ou stories. O cliente aprova o texto, você sobe as artes e ele aprova a arte final.</small></button>
       <button class="kp" data-kind="banner"><span class="kp-ico k-banner">${ic('banner')}</span><b>Banner</b><small>O briefing já vem pronto: você sobe o material direto e o cliente aprova ou solicita ajustes.</small></button>
       <button class="kp" data-kind="layout"><span class="kp-ico k-layout">${ic('layout')}</span><b>Layout de site</b><small>Coloque o link do layout na descrição e envie. O cliente aprova ou solicita ajustes.</small></button>
     </div>`,
@@ -1155,6 +1156,20 @@ function chooseKind(planningId) {
 }
 
 /* ── Atividade (criar / editar) ── */
+const CONTENT_TYPES = [
+  ['imagem', 'Imagem única', 'image'],
+  ['carrossel', 'Carrossel', 'carousel'],
+  ['video_criativo', 'Vídeo (Reels / TikTok)', 'video'],
+];
+function contentTypeField(data) {
+  const fmt = FORMATS.estatico.includes(data.format) ? data.format : 'imagem';
+  const outs = (data.outputs || 'feed,stories').split(',');
+  return `<div class="field"><span>Tipo de conteúdo</span>
+    <div class="seg-pick">${CONTENT_TYPES.map(([v, l, icon]) => `<label class="seg-opt"><input type="radio" name="format" value="${v}" ${v === fmt ? 'checked' : ''}><span>${ic(icon)}${esc(l)}</span></label>`).join('')}</div></div>
+    <div class="field" id="outputs-field" ${fmt === 'video_criativo' ? 'hidden' : ''}><span>Onde vai sair</span>
+      <div class="seg-pick seg-multi">${[['feed', 'Feed'], ['stories', 'Stories']].map(([v, l]) => `<label class="seg-opt"><input type="checkbox" name="outputs" value="${v}" ${outs.includes(v) ? 'checked' : ''}><span>${ic('check')}${l}</span></label>`).join('')}</div>
+      <small class="hint">Normalmente saem juntos. Desmarque se for só feed ou só stories.</small></div>`;
+}
 let formGuard = null; // retorna true se houver alterações não salvas
 let activeSave = null; // Ctrl+S na página da atividade
 document.addEventListener('keydown', (e) => {
@@ -1309,7 +1324,7 @@ function artsPanel(s) {
       ${canUpload ? `<label class="btn btn-primary btn-sm">${ic('upload')} ${oldVersion ? 'Enviar nova versão' : 'Enviar arquivos'}<input type="file" id="art-input" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4" multiple hidden></label>` : ''}</div>
     ${locked ? `<div class="arts-locked">${ic('lock')}<div><b>Upload liberado após a aprovação do conteúdo</b><small>Envie o texto para o cliente. Quando ele aprovar, o upload das artes é liberado aqui mesmo, nesta atividade.</small></div></div>` : ''}
     ${oldVersion ? `<div class="arts-replace">${ic('upload')}<div><b>Versão anterior (enviada ao cliente)</b><small>Ao subir a nova versão, todos os arquivos abaixo são substituídos. Em carrossel, envie todos os slides de novo, na ordem.</small></div></div>` : ''}
-    ${canUpload ? `<div class="dropzone" id="dropzone">${ic('upload')}<b>${oldVersion ? 'Arraste a nova versão para cá' : 'Arraste os arquivos para cá'}</b><small>PNG, JPG, WebP, GIF, PDF ou MP4 · até 40 MB cada · para carrossel, envie na ordem dos slides</small><div id="up-progress" class="up-progress"></div></div>` : ''}
+    ${canUpload ? `<div class="dropzone" id="dropzone">${ic('upload')}<b>${oldVersion ? 'Arraste a nova versão para cá' : 'Arraste os arquivos para cá'}</b><small>${s.kind === 'estatico' && s.outputs === 'feed,stories' ? 'Suba as versões do <b>feed</b> e dos <b>stories</b> · ' : ''}PNG, JPG, WebP, GIF, PDF ou MP4 · até 40 MB cada${s.format === 'carrossel' ? ' · envie na ordem dos slides' : ''}</small><div id="up-progress" class="up-progress"></div></div>` : ''}
     ${s.creatives.length ? `<div class="art-grid">${s.creatives.map((c, i) => `
       <figure class="art ${oldVersion && c.sent ? 'art-old' : ''}">
         <a href="/api/creatives/${c.id}/file" target="_blank" rel="noopener" class="art-media">${c.mime.startsWith('image/') ? `<img src="/api/creatives/${c.id}/file" alt="" loading="lazy">` : c.mime === 'video/mp4' ? `<video src="/api/creatives/${c.id}/file" muted preload="metadata"></video>` : `<span class="art-file">${ic('file')}PDF</span>`}</a>
@@ -1334,7 +1349,7 @@ async function viewActivity(scriptId, planningId, newKind) {
   const isBanner = kind === 'banner';
   const isLayout = kind === 'layout';
   const isVideo = kind === 'video';
-  const NEW_TITLE = { video: 'Novo roteiro de vídeo', estatico: 'Novo criativo estático', banner: 'Novo banner', layout: 'Novo layout de site' };
+  const NEW_TITLE = { video: 'Novo roteiro de vídeo', estatico: 'Novo criativo', banner: 'Novo banner', layout: 'Novo layout de site' };
   const NAME_PH = { video: 'Ex.: Apresentação de produto, Vídeo institucional…', estatico: 'Ex.: Post — Promoção de verão', banner: 'Ex.: Banner home — Black Friday', layout: 'Ex.: Layout da página inicial' };
   const DEADLINE = { video: 'Envio do material até', estatico: 'Prazo da arte', banner: 'Prazo do banner', layout: 'Prazo do layout' };
   const BODY = {
@@ -1358,8 +1373,9 @@ async function viewActivity(scriptId, planningId, newKind) {
           ${s && isVideo && ['producao', 'ajustes_arte', 'aprovacao_arte', 'concluido'].includes(s.stage) ? videoPanel(s) : ''}
           <div class="card-block">
             <label class="field"><span>Nome da atividade *</span><input name="name" maxlength="200" required value="${esc(data.name)}" placeholder="${NAME_PH[kind]}"></label>
-            <div class="grid3">
-              <label class="field"><span>Formato</span><select name="format">${FORMATS[kind].map((f) => `<option value="${f}" ${f === data.format ? 'selected' : ''}>${FORMAT_LABEL[f]}</option>`).join('')}</select></label>
+            ${isStatic ? contentTypeField(data) : ''}
+            <div class="grid3${isStatic ? ' grid2' : ''}">
+              ${isStatic ? '' : `<label class="field"><span>Formato</span><select name="format">${FORMATS[kind].map((f) => `<option value="${f}" ${f === data.format ? 'selected' : ''}>${FORMAT_LABEL[f]}</option>`).join('')}</select></label>`}
               <div class="field"><span>Data de publicação</span>${dateField({ name: 'publish_date', value: data.publish_date, label: 'Data de publicação' })}</div>
               <div class="field"><span>${DEADLINE[kind]}</span>${dateField({ name: 'deadline_date', value: data.deadline_date, label: DEADLINE[kind] })}</div>
             </div>
@@ -1399,7 +1415,8 @@ async function viewActivity(scriptId, planningId, newKind) {
   const edInstr = createEditor($('#ed-instr'), { html: data.instructions_html, placeholder: isVideo ? 'Usar takes já gravados, seguir identidade visual, trilha sonora…' : 'Observações para a equipe de criação…', minHeight: 110 });
 
   const collect = () => ({
-    name: f.name.value, format: f.format.value, reference_url: f.reference_url.value,
+    name: f.name.value, format: f.format.value,
+    ...(isStatic ? { outputs: $$('[name=outputs]:checked', f).map((x) => x.value) } : {}), reference_url: f.reference_url.value,
     publish_date: f.publish_date.value, deadline_date: f.deadline_date.value,
     needs_approval: isVideo ? !!(f.needs_approval && f.needs_approval.checked) : !isBanner,
     caption_html: edCaption ? edCaption.getHTML() : '',
@@ -1417,6 +1434,18 @@ async function viewActivity(scriptId, planningId, newKind) {
     if (dirty()) { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), data: collect() })); stateEl.textContent = 'Alterações não salvas'; }
     else { localStorage.removeItem(draftKey); stateEl.textContent = ''; }
   }, 600);
+  // Tipo de conteúdo: vídeo não tem saídas; imagem/carrossel precisam de pelo menos uma
+  function syncOutputs() {
+    const of = $('#outputs-field');
+    if (of) of.hidden = f.format.value === 'video_criativo';
+  }
+  f.addEventListener('change', (e) => {
+    if (e.target.name === 'format') syncOutputs();
+    if (e.target.name === 'outputs' && !$$('[name=outputs]:checked', f).length) {
+      e.target.checked = true;
+      toast('Escolha pelo menos uma saída: Feed ou Stories.', 'err');
+    }
+  });
   f.addEventListener('input', saveDraft);
   f.addEventListener('change', saveDraft);
   [edCaption, edBody, edInstr].filter(Boolean).forEach((ed) => ed.onChange(saveDraft));
@@ -1431,6 +1460,8 @@ async function viewActivity(scriptId, planningId, newKind) {
         f.name.value = dd.name; f.format.value = dd.format || f.format.value; f.reference_url.value = dd.reference_url || '';
         setDateValue(f.publish_date, dd.publish_date || ''); setDateValue(f.deadline_date, dd.deadline_date || '');
         if (f.needs_approval) f.needs_approval.checked = !!dd.needs_approval;
+        if (dd.outputs) $$('[name=outputs]', f).forEach((x) => { x.checked = dd.outputs.includes(x.value); });
+        syncOutputs();
         if (edCaption) $('#ed-caption .ed-area').innerHTML = dd.caption_html || '';
         $('#ed-body .ed-area').innerHTML = dd.body_html || ''; $('#ed-instr .ed-area').innerHTML = dd.instructions_html || '';
         $$('.ed-area', f).forEach((a) => a.dispatchEvent(new Event('input')));
