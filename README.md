@@ -1,6 +1,8 @@
 # Diagrama Design · Painel de conteúdo
 
-Painel interno da Diagrama Design para planejar conteúdo: roteiros de vídeo para gravação externa e criativos estáticos (feed, carrossel, stories), com aprovação do cliente por link e links somente leitura para quem vai gravar.
+Painel interno da Diagrama Design para planejar conteúdo: roteiros de vídeo, criativos para redes (imagem única, carrossel ou vídeo, em feed e/ou stories), banners e layouts de site, com aprovação do cliente por link e links somente leitura para quem vai gravar.
+
+📘 **Documentação completa:** veja [PROJETO.md](PROJETO.md).
 
 ## Estrutura
 
